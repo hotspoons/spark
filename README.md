@@ -49,11 +49,18 @@ self-contained file). Use the library straight from Pages with
 - **Preview the spark (P):** the top bar's Preview button opens a modal player that fills most of the screen.
   It plays from the start or from the playhead, exactly as viewers will see it, with the spark's own controls
   (play, seek, full screen, volume, Explore). Esc closes it.
+- **Projects in tabs:** open several projects at once, one tab each (to the right of the top-bar buttons),
+  each with its own media, undo history and playhead. **+** starts a new project and **×** closes one; open
+  tabs come back next time. New projects are titled from the date and media count ("Spark · Dec 14, 2026 ·
+  3 media") until you click the active tab's title to rename it.
+- **Shared media library:** media every project can use. Right-click library media or a clip and choose "Add
+  to the shared library", or send a render there. Drag shared items into any project like its own media.
 - **Saving:** undo/redo, autosave to the browser, a project list, and **`.spark` project files**: one zip
   holding `project.json` and the media, which opens with Project > Open project file (or by dropping it on the
-  editor). Older `.spark-project.json` files still open.
+  editor). Older `.spark-project.json` files still open. Closing a tab only asks first when its work would be
+  lost (no browser storage, or a failed save), and offers to save a project file.
 - **Export:** a self-contained HTML page, a `.spark.json` manifest, a **spark bundle** (a zip of `spark.json`
-  plus its media, playable by URL), a **share link**, or a **video** (see below).
+  plus its media, playable by URL), a **share link**, a **video** or the **sound only** (see below).
 
 ### Sharing and the viewer
 
@@ -83,6 +90,9 @@ reach the file, and the render can run faster or slower than real time.
   audio, whichever the browser offers. [Mediabunny](https://mediabunny.dev) packages it as MP4 or WebM.
 - **Options:** resolution (stage size, half, 720p, 1080p, 1440p, 4K, double), 24–60 fps, four quality levels, and
   sound on or off, with a progress bar, time left and Cancel.
+- **Sound only:** Export → Sound only (or the Format list) renders just the mix as a 48 kHz stereo WAV.
+- **Where it goes:** downloaded, added to the shared media library (and optionally this project's media), or
+  both, so a render can be reused in other projects.
 - **No encoders?** "Frames (zip)" exports every frame as PNG plus the sound as WAV, with the ffmpeg command
   to join them.
 
@@ -227,7 +237,7 @@ npm run test:e2e    # Playwright (Chromium): rendering/export (frames match the 
                     # decode back right), the player (every embed form, timeline, media sync, GIF clock, 3-D,
                     # controls, full screen, Explore, world space) and the editor (library, paste, zip import,
                     # drag-and-drop, moves/snapping, trims, split/undo, links, keyframes, fades, gain, 3-D
-                    # objects, context menus, save/open, export, projects, settings)
+                    # objects, context menus, save/open, export, projects and tabs, shared library, settings)
 ```
 
 The browser tests serve the repository over HTTP (`tests/serve.mjs`, port 4173) and generate their

@@ -110,6 +110,24 @@ export function wav(buffer) {
   return new Uint8Array(data.buffer);
 }
 
+// Just the mixed sound, as a WAV file.
+export async function renderSound(project, opts, { onStage = () => {}, onProgress = () => {}, signal } = {}) {
+  onStage("Preparing media");
+  const { player, done } = await offlinePlayer(project, 320);
+  try {
+    if (signal?.aborted) throw new Cancelled("cancelled");
+    onStage("Mixing sound");
+    onProgress(0, 1);
+    const mix = await renderAudio(player, { duration: project.duration });
+    if (!mix) throw new Error("This spark has no sound to export");
+    if (signal?.aborted) throw new Cancelled("cancelled");
+    onProgress(1, 1);
+    return { blob: new Blob([wav(mix)], { type: "audio/wav" }), ext: "wav", audioOnly: true, seconds: mix.duration, sampleRate: mix.sampleRate, channels: mix.numberOfChannels };
+  } finally {
+    done();
+  }
+}
+
 // The no-encoder fallback: frames/00001.png … plus sound.wav and a README with the ffmpeg command.
 export async function renderFrames(project, opts, { onStage = () => {}, onProgress = () => {}, signal } = {}) {
   const [width, height] = outputSize(project, opts.resolution), fps = opts.fps || 30;

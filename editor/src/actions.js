@@ -4,6 +4,7 @@ import * as db from "./db.js";
 import * as media from "./media.js";
 import { compile } from "./compile.js";
 import { toast } from "./foyer/toast.js";
+import { confirmChoice } from "./ui/dialogs.js";
 import { newProject, newTrack, newClip, newObject, uid, index, end, maxDur, valuesAt, keyPropsFor, objStart, objDur, FADE_SHAPES, OBJECT_KEYS, CAMERA_KEYS } from "./project.js";
 import SPARK_JS from "./spark-runtime.gen.js";
 import { readZip, writeZip, isZip, inflateRawBrowser } from "../../src/zip.js";
@@ -11,7 +12,8 @@ import { readZip, writeZip, isZip, inflateRawBrowser } from "../../src/zip.js";
 const FRAME = 1 / 30;
 const p = () => store.project;
 const findTrack = (id) => p().tracks.find((t) => t.id === id);
-export const mediaById = (id) => p().media.find((m) => m.id === id);
+// A media item by id: from the project, or else from the shared library.
+export const mediaById = (id) => p().media.find((m) => m.id === id) || store.shared.find((m) => m.id === id);
 export const trackTypeFor = (m) => (m?.type === "audio" ? "audio" : "visual");
 
 // ---------- media
@@ -79,6 +81,7 @@ export function addTrack(type) {
 
 // Add a clip for media (or text when mediaId is null) to a track at a time, making a track if needed.
 export function addClip(mediaId, trackId, time) {
+  if (mediaId) useShared(mediaId);
   const m = mediaId ? mediaById(mediaId) : null;
   if (m?.type === "model") return addObject(mediaId);
   const type = trackTypeFor(m);
@@ -101,8 +104,62 @@ export function addClip(mediaId, trackId, time) {
   return c;
 }
 
+// ---------- the shared library (media every project can use)
+export async function loadShared() {
+  store.shared = await media.listShared().catch(() => []);
+  await media.ensureUrls(store.shared);
+  store.emit("shared");
+}
+
+// Put a project's media item in the shared library.
+export async function promote(id) {
+  const m = p().media.find((x) => x.id === id) || store.shared.find((x) => x.id === id);
+  if (!m) return;
+  try {
+    await media.share(m);
+    await loadShared();
+    toast(`“${m.name}” is in the shared library for every project`);
+  } catch (e) {
+    toast(`Couldn't share ${m.name}: ${e.message}`, { tone: "error" });
+  }
+}
+
+// Take an item out of the shared library. Projects that use it keep it; if none does, its file goes too.
+export async function unshare(id) {
+  await media.unshare(id);
+  await loadShared();
+  if (!(await usedIds()).has(id)) await media.forget(id);
+}
+
+// Ids of the media every project (saved or open) uses.
+async function usedIds() {
+  const used = new Set();
+  for (const k of await db.keys("projects")) (await db.get("projects", k))?.media.forEach((m) => used.add(m.id));
+  for (const t of store.tabs) store.tab(t.id).project.media.forEach((m) => used.add(m.id));
+  return used;
+}
+
+// Bring a shared item into this project's media (it's the same file, not a copy).
+export function useShared(id) {
+  if (p().media.some((m) => m.id === id)) return;
+  const m = store.shared.find((x) => x.id === id);
+  if (!m) return;
+  const { added, ...meta } = m;
+  store.update((pr) => pr.media.push(meta));
+}
+
+// A rendered file (video or audio) into the shared library (and optionally this project).
+export async function addToLibrary(blob, name, { toProject = false } = {}) {
+  const meta = await media.importFile(new File([blob], name, { type: blob.type }));
+  await media.share(meta);
+  await loadShared();
+  if (toProject) store.update((pr) => pr.media.push(meta));
+  return meta;
+}
+
 // A 3-D object, from `start` (the playhead by default, or 0 near the start) to the end of the spark.
 export function addObject(mesh, name, start) {
+  useShared(mesh);
   const m = mediaById(mesh), pr = p();
   const t0 = start ?? (store.time < 0.25 ? 0 : +store.time.toFixed(2));
   const o = newObject(mesh, name || (m ? m.name.replace(/\.glb$/i, "") : mesh[0].toUpperCase() + mesh.slice(1)), t0, Math.max(0.5, pr.duration - t0));
@@ -263,21 +320,59 @@ export function setFade(sel, patch) {
 }
 export const nextShape = (s) => FADE_SHAPES[(FADE_SHAPES.indexOf(s || "linear") + 1) % FADE_SHAPES.length];
 
-// ---------- projects
+// ---------- projects and tabs
+const isEmpty = (pr) => !pr.media.length && !pr.scene.objects.length && pr.tracks.every((t) => !t.clips.length);
+
 export async function newProjectAction() {
   await store.save();
-  store.load(newProject());
+  store.openTab(newProject());
   await store.save();
 }
 
-export async function openProject(id) {
-  await store.save();
-  const pr = await db.get("projects", id);
-  if (!pr) return toast("That project is gone", { tone: "error" });
+// Open a project in a tab: over the active tab if that's an untouched empty project, else in a new one.
+async function openInTab(pr) {
   const missing = await media.ensureUrls(pr.media);
-  store.load(pr);
+  await store.save();
+  if (isEmpty(store.project) && !store.past.length && !store.tabs.some((t) => t.id === pr.id)) {
+    const old = store.project.id;
+    store.load(pr);
+    if (old !== pr.id) await db.del("projects", old).catch(() => {}); // (the placeholder was never used)
+  } else store.openTab(pr);
+  await store.save();
   if (missing.length) toast(`${missing.length} media file(s) are missing from this browser's storage`, { tone: "warn", ttl: 6000 });
 }
+
+export async function openProject(id) {
+  if (store.tabs.some((t) => t.id === id)) return store.activate(id);
+  const pr = await db.get("projects", id);
+  if (!pr) return toast("That project is gone", { tone: "error" });
+  await openInTab(pr);
+}
+
+// Close a project's tab. Everything autosaves to browser storage, so this only asks first when closing would
+// lose work: no browser storage here, or the last save failed. It can then save a project file first.
+export async function closeProject(id) {
+  const t = store.tab(id);
+  if (!t) return;
+  if (id === store.activeId && !store.saved) await store.save();
+  const atRisk = !db.persistent || (id === store.activeId ? store.saveError : t.saveError);
+  if (atRisk && !isEmpty(t.project)) {
+    const choice = await confirmChoice({
+      title: `Close “${t.project.title}”?`,
+      message: db.persistent ? `Saving it to browser storage failed (${t.saveError || store.saveError}). Closing now loses your changes.` : "This browser isn't keeping projects (storage is unavailable here), so closing loses it. Save a project file first to keep it.",
+      confirmLabel: "Close without saving", altLabel: "Save project file", tone: "danger",
+    });
+    if (choice === "cancel") return;
+    if (choice === "alt") {
+      if (id !== store.activeId) store.activate(id);
+      await saveProjectFile();
+    }
+  }
+  await store.closeTab(id);
+  if (isEmpty(t.project) && t.project.autoTitle) await db.del("projects", id).catch(() => {}); // (nothing in it to keep)
+}
+
+export const hasUnsavedWork = () => !db.persistent && store.tabs.some((t) => !isEmpty(store.tab(t.id).project));
 
 export async function listProjects() {
   const ids = await db.keys("projects");
@@ -290,18 +385,35 @@ export async function listProjects() {
 }
 
 export async function deleteProject(id) {
+  if (store.tabs.some((t) => t.id === id)) await store.closeTab(id);
   const pr = await db.get("projects", id);
   await db.del("projects", id);
   // Forget media no other project uses.
-  const keep = new Set();
-  for (const k of await db.keys("projects")) (await db.get("projects", k))?.media.forEach((m) => keep.add(m.id));
-  for (const m of pr?.media || []) if (!keep.has(m.id) && !store.project.media.some((x) => x.id === m.id)) await media.forget(m.id);
+  const keep = await usedIds();
+  for (const m of pr?.media || []) if (!keep.has(m.id) && !(await media.isShared(m.id))) await media.forget(m.id); // (shared media stays)
 }
 
+// Start-up: reopen the tabs that were open (else the last project), and load the shared library.
 export async function restoreLast() {
   await db.ready();
+  await loadShared();
+  const placeholder = store.activeId;
+  const ids = (await db.get("meta", "open")) || [await db.get("meta", "last")].filter(Boolean);
   const last = await db.get("meta", "last");
-  if (last && (await db.get("projects", last))) return openProject(last);
+  let opened = 0;
+  for (const id of ids) {
+    const pr = id && (await db.get("projects", id));
+    if (!pr) continue;
+    await media.ensureUrls(pr.media);
+    store.openTab(pr, { remember: false });
+    opened++;
+  }
+  if (opened) {
+    store.tabs = store.tabs.filter((t) => t.id !== placeholder);
+    store.activate(ids.includes(last) && store.tabs.some((t) => t.id === last) ? last : store.tabs[0].id, { stash: false });
+  }
+  store.restored = true;
+  store.rememberTabs();
   await store.save();
 }
 
@@ -412,9 +524,7 @@ export async function openProjectFile(file) {
       if (src) await media.restore(m, src);
     }
     delete data.mediaData;
-    await store.save();
-    store.load(data);
-    await store.save();
+    await openInTab(data);
     toast(`Opened “${data.title}”`);
   } catch (e) {
     toast(`Couldn't open ${file.name}: ${e.message}`, { tone: "error", ttl: 6000 });

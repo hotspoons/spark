@@ -33,9 +33,8 @@ class ProjectsDialog extends LitElement {
 
   async remove(e, p) {
     e.stopPropagation();
-    if (!(await confirmAction({ title: `Delete “${p.title}”?`, message: "The project and any media only it uses are removed from this browser. This can't be undone.", confirmLabel: "Delete", tone: "danger" }))) return;
+    if (!(await confirmAction({ title: `Delete “${p.title}”?`, message: "The project (its tab closes if it's open) and any media only it uses are removed from this browser. Media in the shared library stays. This can't be undone.", confirmLabel: "Delete", tone: "danger" }))) return;
     await act.deleteProject(p.id);
-    if (p.id === store.project.id) await act.newProjectAction();
     this._list = await act.listProjects();
   }
 
@@ -52,7 +51,7 @@ class ProjectsDialog extends LitElement {
           ${this._list?.length
             ? this._list.map((p) => html`<div class="row ${p.id === store.project.id ? "current" : ""}" @click=${async () => (await act.openProject(p.id), close())}>
                 ${icon("document", 18)}
-                <div class="t"><div class="name">${p.title}</div><div class="sub">${p.clips} clips · ${p.media} media · edited ${new Date(p.modified).toLocaleString()}</div></div>
+                <div class="t"><div class="name">${p.title}</div><div class="sub">${store.tabs.some((t) => t.id === p.id) ? "open in a tab · " : ""}${p.clips} clips · ${p.media} media · edited ${new Date(p.modified).toLocaleString()}</div></div>
                 <button class="btn icon ghost danger" title="Delete" @click=${(e) => this.remove(e, p)}>${icon("trash", 15)}</button>
               </div>`)
             : html`<div class="empty">No saved projects yet.</div>`}

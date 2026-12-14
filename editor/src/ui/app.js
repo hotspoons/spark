@@ -19,6 +19,7 @@ import "./projects-dialog.js";
 import "./render-dialog.js";
 import "./share-dialog.js";
 import "./preview-dialog.js";
+import "./tabs.js";
 
 const typing = (e) => e.composedPath().some((n) => n.tagName === "INPUT" || n.tagName === "TEXTAREA" || n.tagName === "SELECT" || n.isContentEditable);
 const mod = navigator.platform?.startsWith("Mac") ? "⌘" : "Ctrl+";
@@ -36,9 +37,7 @@ class SparkEditor extends LitElement {
       }
       .logo { display: flex; align-items: center; gap: 7px; font-weight: 600; font-size: 15px; letter-spacing: -.2px; margin-right: 6px; white-space: nowrap; }
       .logo b { color: #ffb347; font-size: 18px; }
-      .title { width: 220px; background: transparent; border-color: transparent; font-size: 13px; font-weight: 600; }
-      .title:hover { border-color: var(--color-border); }
-      .grow { flex: 1; }
+      se-tabs { flex: 1; margin-left: 6px; }
       .chip { font-size: 11px; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--color-border); color: var(--color-text-muted); white-space: nowrap; }
       .chip.warn { color: var(--color-warning); border-color: color-mix(in oklab, var(--color-warning) 60%, transparent); }
       .main { display: grid; min-height: 0; }
@@ -77,6 +76,8 @@ class SparkEditor extends LitElement {
     window.addEventListener("dragover", (this._onDragOver = (e) => this.onDragOver(e)));
     window.addEventListener("dragleave", (this._onDragLeave = (e) => !e.relatedTarget && (this._dropping = false)));
     window.addEventListener("drop", (this._onDrop = (e) => this.onDrop(e)));
+    window.addEventListener("beforeunload", (this._onUnload = (e) => this.onUnload(e)));
+    document.addEventListener("visibilitychange", (this._onHide = () => document.hidden && !store.saved && store.save()));
     await act.restoreLast();
     this._persistent = db.persistent;
     if (!db.persistent) toast("Browser storage isn't available here, so work lasts this session only. Save a project file to keep it.", { tone: "warn", ttl: 8000 });
@@ -88,6 +89,14 @@ class SparkEditor extends LitElement {
     window.removeEventListener("dragover", this._onDragOver);
     window.removeEventListener("dragleave", this._onDragLeave);
     window.removeEventListener("drop", this._onDrop);
+    window.removeEventListener("beforeunload", this._onUnload);
+    document.removeEventListener("visibilitychange", this._onHide);
+  }
+
+  // Leaving the page: flush the pending autosave, and ask first if open projects can't be kept.
+  onUnload(e) {
+    if (!store.saved) store.save();
+    if (act.hasUnsavedWork()) (e.preventDefault(), (e.returnValue = ""));
   }
 
   // Files from the desktop: import into the palette (a project file opens instead).
@@ -134,6 +143,7 @@ class SparkEditor extends LitElement {
 
   get preview() { return this.renderRoot.querySelector("se-preview"); }
   get sparkPreview() { return this.renderRoot.querySelector("se-spark-preview"); }
+  get tabs() { return this.renderRoot.querySelector("se-tabs"); }
   get timeline() { return this.renderRoot.querySelector("se-timeline"); }
 
   menu(e, items) {
@@ -145,6 +155,8 @@ class SparkEditor extends LitElement {
     this.menu(e, [
       { label: "New project", icon: "plus", action: () => act.newProjectAction() },
       { label: "Open project…", icon: "folder-open", action: () => this.renderRoot.querySelector("se-projects").open() },
+      { label: "Rename project", icon: "pencil-square", action: () => this.tabs.edit() },
+      { label: "Close project", icon: "x-mark", action: () => act.closeProject(store.activeId) },
       { separator: true },
       { label: "Save project file (.spark)", icon: "arrow-down-tray", shortcut: `${mod}S`, action: () => act.saveProjectFile() },
       { label: "Open project file (.spark)…", icon: "arrow-up-tray", action: () => this.renderRoot.querySelector("#projfile").click() },
@@ -164,6 +176,7 @@ class SparkEditor extends LitElement {
     this.menu(e, [
       { heading: "Export" },
       { label: "Video (MP4 / WebM)…", icon: "computer-desktop", action: () => this.renderRoot.querySelector("se-render").open() },
+      { label: "Sound only (WAV)…", icon: "musical-note", action: () => this.renderRoot.querySelector("se-render").open("sound") },
       { label: "Share link…", icon: "paper-airplane", action: () => this.renderRoot.querySelector("se-share").open() },
       { label: "Self-contained HTML page", icon: "globe-alt", action: () => act.exportHtml() },
       { label: "Spark bundle (.zip: manifest + media)", icon: "arrow-down-tray", action: () => act.exportBundle() },
@@ -198,12 +211,10 @@ class SparkEditor extends LitElement {
   }
 
   render() {
-    const p = store.project, L = this._layout;
+    const L = this._layout;
     return html`
       <header>
         <div class="logo"><b>✦</b> Spark Editor</div>
-        <input class="title" .value=${p.title} aria-label="Project title"
-          @change=${(e) => store.update((d) => (d.title = e.target.value || "Untitled spark"))}>
         <button class="btn ghost" @click=${this.projectMenu}>${icon("folder", 15)} Project ${icon("chevron-down", 12)}</button>
         <button class="btn ghost" @click=${() => this.renderRoot.querySelector("#media").click()}>${icon("plus", 15)} Import media</button>
         <button class="btn ghost" @click=${this.exportMenu}>${icon("arrow-up-tray", 15)} Export ${icon("chevron-down", 12)}</button>
@@ -211,7 +222,7 @@ class SparkEditor extends LitElement {
         <span class="sep"></span>
         <button class="btn icon ghost" title="Undo (${mod}Z)" ?disabled=${!store.past.length} @click=${() => store.undo()}>${icon("arrow-uturn-left", 16)}</button>
         <button class="btn icon ghost" title="Redo (${mod}⇧Z)" ?disabled=${!store.future.length} @click=${() => store.redo()}>${icon("arrow-uturn-right", 16)}</button>
-        <span class="grow"></span>
+        <se-tabs></se-tabs>
         <button class="btn icon ghost ${this._layout.showLeft ? "" : "on"}" title="${this._layout.showLeft ? "Hide" : "Show"} the library" aria-label="Toggle the library"
           @click=${() => this.setLayout({ showLeft: !this._layout.showLeft })}>${icon("dock-left", 16)}</button>
         <button class="btn icon ghost ${this._layout.showRight ? "" : "on"}" title="${this._layout.showRight ? "Hide" : "Show"} the inspector" aria-label="Toggle the inspector"

@@ -1,30 +1,101 @@
-// Editor state: the project (with undo/redo and autosave to browser storage) plus UI state that isn't
-// saved (selection, playhead, zoom). Components subscribe and re-render on "change".
+// Editor state. Several projects can be open, one tab each; the active tab's project, undo history,
+// selection and playhead are the store's own fields (project, past, future, selection, time), so the panels
+// only ever see "the project". Every change autosaves to browser storage; open tabs are remembered.
 import * as db from "./db.js";
 import { newProject, normalize } from "./project.js";
 
 const LIMIT = 200;
+const TAB_FIELDS = ["project", "past", "future", "selection", "time", "saved", "saveError"];
+
+// "Spark · Dec 14, 2026 · 3 media" for projects the user hasn't named.
+export function autoTitle(p) {
+  const date = new Date(p.created || Date.now()).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  return `Spark · ${date} · ${p.media.length} media`;
+}
+const AUTO = /^Spark · .+ · \d+ media$/;
+
+// Keep an auto-titled project's title current. A title set any other way (not an auto title) is a rename.
+function retitle(p) {
+  if (p.autoTitle === undefined) p.autoTitle = !p.title || p.title === "Untitled spark" || AUTO.test(p.title);
+  else if (p.autoTitle && p.title && !AUTO.test(p.title) && p.title !== "Untitled spark") p.autoTitle = false;
+  if (p.autoTitle) p.title = autoTitle(p);
+}
 
 class Store extends EventTarget {
   constructor() {
     super();
-    this.project = newProject();
-    this.past = [];
-    this.future = [];
-    this.selection = null; // { kind: clip|link|object|camera|track|key, id, key? (index), owner? }
-    this.time = 0;
+    this.tabs = []; // [{ id, project, past, future, selection, time, saved }] (the active one's fields live on the store)
+    this.activeId = null;
     this.playing = false;
     this.zoom = 80; // px per second
-    this.saved = true;
     this.version = 0; // bumps on every project change (the preview rebuilds from it)
+    this.shared = []; // the shared library's media (metas), loaded by the app
+    this.restored = false; // open tabs aren't remembered until the last session's have been read back
+    this.openTab(newProject(), { remember: false });
   }
 
   emit(what) {
     this.dispatchEvent(new CustomEvent("change", { detail: what }));
   }
 
-  // Change the project: fn mutates a draft. One call is one undo step. `transient` changes (during a
-  // drag) skip history; the drag's final commit with `from` records the pre-drag snapshot instead.
+  // ---------- tabs
+  stash() {
+    const t = this.tabs.find((x) => x.id === this.activeId);
+    if (t) for (const k of TAB_FIELDS) t[k] = this[k];
+  }
+
+  // Open a project in a new tab (or switch to it if it's already open) and make it active.
+  openTab(project, { remember = true } = {}) {
+    normalize(project);
+    retitle(project);
+    const open = this.tabs.find((t) => t.id === project.id);
+    if (open) return this.activate(open.id);
+    this.stash();
+    this.tabs.push({ id: project.id, project, past: [], future: [], selection: null, time: 0, saved: true });
+    this.activate(project.id, { stash: false });
+    if (remember) this.rememberTabs();
+  }
+
+  activate(id, { stash = true } = {}) {
+    const t = this.tabs.find((x) => x.id === id);
+    if (!t) return;
+    if (stash) this.stash();
+    if (!this.saved && this.project) this.save(); // (flush the outgoing tab's pending autosave)
+    if (this.playing) (this.playing = false), this.emit("playing");
+    this.activeId = id;
+    for (const k of TAB_FIELDS) this[k] = t[k];
+    this.version++;
+    this.emit("tabs");
+    this.emit("project");
+    this.emit("selection");
+    this.emit("time");
+    this.rememberTabs();
+  }
+
+  // Close a tab (after saving it). The last tab closing leaves a fresh project open.
+  async closeTab(id) {
+    const i = this.tabs.findIndex((x) => x.id === id);
+    if (i < 0) return;
+    if (id === this.activeId) await this.save();
+    this.tabs.splice(i, 1);
+    if (!this.tabs.length) return this.openTab(newProject());
+    if (id === this.activeId) this.activate(this.tabs[Math.min(i, this.tabs.length - 1)].id, { stash: false });
+    else (this.emit("tabs"), this.rememberTabs());
+  }
+
+  tab(id) {
+    return id === this.activeId ? { id, project: this.project, saved: this.saved, saveError: this.saveError } : this.tabs.find((x) => x.id === id);
+  }
+
+  rememberTabs() {
+    if (!this.restored) return;
+    db.put("meta", "open", this.tabs.map((t) => t.id)).catch(() => {});
+    db.put("meta", "last", this.activeId).catch(() => {});
+  }
+
+  // ---------- changes, undo and saving
+  // fn mutates a draft. One call is one undo step. `transient` changes (during a drag) skip history; the
+  // drag's final commit with `from` records the pre-drag snapshot instead.
   update(fn, { transient = false, from = null } = {}) {
     const before = from || JSON.stringify(this.project);
     fn(this.project);
@@ -41,12 +112,23 @@ class Store extends EventTarget {
   }
 
   touch() {
-    this.project.modified = Date.now();
+    const p = this.project;
+    p.modified = Date.now();
+    retitle(p);
     this.version++;
     this.saved = false;
     this.emit("project");
     clearTimeout(this.saveTimer);
-    this.saveTimer = setTimeout(() => this.save(), 600);
+    this.saveTimer = setTimeout(() => this.save(), 300);
+  }
+
+  // Rename the active project (it stops being auto-titled; an empty name goes back to the auto title).
+  rename(title) {
+    this.update((p) => {
+      p.autoTitle = !title.trim();
+      p.title = title.trim() || autoTitle(p);
+    });
+    this.emit("tabs");
   }
 
   undo() {
@@ -65,24 +147,32 @@ class Store extends EventTarget {
     this.touch();
   }
 
+  // Replace the active tab's project (used when a project file is opened over a fresh, empty tab).
   load(project) {
-    this.project = normalize(project);
-    this.past = [];
-    this.future = [];
-    this.selection = null;
-    this.time = 0;
+    normalize(project);
+    retitle(project);
+    const t = this.tabs.find((x) => x.id === this.activeId);
+    if (t) t.id = project.id;
+    this.activeId = project.id;
+    Object.assign(this, { project, past: [], future: [], selection: null, time: 0, saved: true });
     this.version++;
-    this.saved = true;
-    this.emit("project");
-    this.emit("selection");
-    this.emit("time");
+    for (const e of ["tabs", "project", "selection", "time"]) this.emit(e);
+    this.rememberTabs();
   }
 
+  // Save the active project (its tab may have been switched away from by the time this finishes).
   async save() {
-    await db.put("projects", this.project.id, this.project);
-    await db.put("meta", "last", this.project.id);
-    this.saved = true;
+    clearTimeout(this.saveTimer);
+    const project = this.project, id = project.id, mark = (patch) => Object.assign(id === this.activeId ? this : this.tabs.find((t) => t.id === id) || {}, patch);
+    try {
+      await db.put("projects", id, project);
+      if (this.restored && id === this.activeId) await db.put("meta", "last", id);
+      mark({ saved: true, saveError: null });
+    } catch (e) {
+      mark({ saveError: e.message || String(e) });
+    }
     this.emit("saved");
+    this.emit("tabs");
   }
 
   select(sel) {

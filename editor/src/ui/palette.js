@@ -4,7 +4,7 @@ import { LitElement, html, css } from "lit";
 import { store } from "../store.js";
 import * as act from "../actions.js";
 import { icon } from "../foyer/icons.js";
-import { confirmDelete } from "./dialogs.js";
+import { confirmDelete, confirmUnshare } from "./dialogs.js";
 import { toast } from "../foyer/toast.js";
 import { showContextMenu } from "../foyer/context-menu.js";
 import { base } from "./styles.js";
@@ -88,7 +88,7 @@ class Palette extends LitElement {
 
   constructor() {
     super();
-    store.addEventListener("change", (e) => e.detail === "project" && this.requestUpdate());
+    store.addEventListener("change", (e) => (e.detail === "project" || e.detail === "shared") && this.requestUpdate());
     // Armed by a click inside, disarmed by a click anywhere else or Esc; while armed, paste imports.
     // On click, not pointerdown: changing state while the button is down cancels a native drag in Chrome
     // (and a drag never makes a click).
@@ -164,18 +164,23 @@ class Palette extends LitElement {
     return html`<svg class="wave" viewBox="0 0 ${n} 20" preserveAspectRatio="none"><path d=${d} stroke="currentColor" stroke-width="1" vector-effect="non-scaling-stroke"/></svg>`;
   }
 
-  item(m) {
+  // A media tile. Shared-library tiles (`shared`) add their item to the project when used.
+  item(m, shared = false) {
     const thumb = m.thumb ? `background-image:url(${m.thumb})` : "";
+    const inShared = !shared && store.shared.some((x) => x.id === m.id);
     return html`
-      <div class="item" draggable="true" title="${m.name}: drag onto the timeline" @dragstart=${(e) => this.drag(e, { media: m.id })} @dragend=${() => (window.__sparkDrag = null)}
-          @contextmenu=${(e) => this.itemMenu(e, m)}>
+      <div class="item ${shared ? "shared" : ""}" draggable="true" data-id=${m.id} title="${m.name}: drag onto the timeline${shared ? " (from the shared library)" : ""}"
+          @dragstart=${(e) => this.drag(e, { media: m.id })} @dragend=${() => (window.__sparkDrag = null)}
+          @contextmenu=${(e) => (shared ? this.sharedMenu(e, m) : this.itemMenu(e, m))}>
         <div class="thumb ${m.type}" style=${thumb}>
           ${m.type === "audio" ? this.wave(m.peaks) : m.type === "model" ? icon("cube", 30) : ""}
         </div>
-        <span class="badge">${m.type}</span>
+        <span class="badge">${m.type}${inShared ? html` <span title="Also in the shared library">· shared</span>` : ""}</span>
         <div class="tools">
           <button title=${m.type === "model" ? "Add to the 3-D scene" : "Add at the playhead"} @click=${() => act.addClip(m.id, null, store.time)}>${icon("plus", 13)}</button>
-          <button class="del" title="Remove from the project" @click=${async () => (await confirmDelete(m.name)) && act.removeMedia(m.id)}>${icon("trash", 13)}</button>
+          ${shared
+            ? html`<button class="del" title="Remove from the shared library" @click=${async () => (await confirmUnshare(m.name)) && act.unshare(m.id)}>${icon("trash", 13)}</button>`
+            : html`<button class="del" title="Remove from the project" @click=${async () => (await confirmDelete(m.name)) && act.removeMedia(m.id)}>${icon("trash", 13)}</button>`}
         </div>
         <div class="meta">
           <div class="name">${m.name}</div>
@@ -196,7 +201,22 @@ class Palette extends LitElement {
         store.update((p) => Object.assign(p.scene.objects.find((x) => x.id === o.id), { map: m.id, unlit: true, color: "#ffffff" }));
       } }] : []),
       { separator: true },
+      store.shared.some((x) => x.id === m.id)
+        ? { label: "In the shared library", icon: "check", disabled: true }
+        : { label: "Add to the shared library", icon: "circle-stack", action: () => act.promote(m.id) },
       { label: "Remove from the project", icon: "trash", tone: "danger", action: async () => (await confirmDelete(m.name)) && act.removeMedia(m.id) },
+    ]);
+  }
+
+  sharedMenu(e, m) {
+    e.preventDefault();
+    const inProject = store.project.media.some((x) => x.id === m.id);
+    showContextMenu(e, [
+      { heading: `${m.name} · shared` },
+      { label: m.type === "model" ? "Add to the 3-D scene" : "Add at the playhead", icon: "plus", action: () => act.addClip(m.id, null, store.time) },
+      { label: inProject ? "Already in this project" : "Add to this project's media", icon: "arrow-down-tray", disabled: inProject, action: () => act.useShared(m.id) },
+      { separator: true },
+      { label: "Remove from the shared library", icon: "trash", tone: "danger", action: async () => (await confirmUnshare(m.name)) && act.unshare(m.id) },
     ]);
   }
 
@@ -206,7 +226,7 @@ class Palette extends LitElement {
   }
 
   render() {
-    const media = store.project.media;
+    const media = store.project.media, shared = store.shared;
     return html`
       <div class="panel-title">${icon("square-3-stack-3d", 13)} Library</div>
       <div class="armed">${icon("clipboard", 14)} <span>Ready: press <kbd>${navigator.platform?.startsWith("Mac") ? "⌘" : "Ctrl"}</kbd>+<kbd>V</kbd> to paste media from the clipboard</span></div>
@@ -224,6 +244,12 @@ class Palette extends LitElement {
                 <button class="btn" ?disabled=${this._busy} @click=${this.samples}>${this._busy ? "Adding…" : "Add sample media"}</button>
               </div>`}
           ${media.length ? html`<button class="btn ghost" style="align-self:flex-start;font-size:11px" ?disabled=${this._busy} @click=${this.samples}>${icon("sparkles", 12)} Add sample media</button>` : ""}
+        </div>
+        <div class="section shared">
+          <div class="label">${icon("circle-stack", 12)}&nbsp;Shared library <span class="grow"></span><span style="text-transform:none;letter-spacing:0;font-weight:400">every project</span></div>
+          ${shared.length
+            ? html`<div class="grid">${shared.map((m) => this.item(m, true))}</div>`
+            : html`<div class="hint">Media you share is available in every project. Right-click media (or a clip) and choose “Add to the shared library”, or send a video render here.</div>`}
         </div>
         <div class="section">
           <div class="label">Text & 3-D shapes</div>

@@ -127,6 +127,6 @@ export const timelineStyles = [
       box-shadow: 0 0 8px color-mix(in oklab, var(--color-danger) 60%, transparent); }
     .playhead::before { content: ""; position: absolute; top: 0; left: -5px; border: 6px solid transparent; border-top-color: var(--color-danger); }
     .ghost { position: absolute; top: 4px; bottom: 4px; border: 1px dashed var(--color-accent-3); border-radius: 4px; background: color-mix(in oklab, var(--color-accent) 18%, transparent); pointer-events: none; }
-    .empty-hint { position: absolute; left: ${HEAD + 20}px; top: ${RULER + 70}px; color: var(--color-text-muted); font-size: 12px; pointer-events: none; }
+    .empty-hint { position: absolute; left: ${HEAD + 20}px; top: ${RULER + 20}px; color: var(--color-text-muted); font-size: 12px; pointer-events: none; }
   `,
 ];

@@ -9,7 +9,8 @@ test.describe("editor: boot, theme and storage", () => {
     const w = watchErrors(page);
     await openEditor(page);
     expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe("dark");
-    expect(await ed(page, (p) => [p.tracks.map((t) => t.type), p.media.length, p.title])).toEqual([["visual", "scene", "audio"], 0, "Untitled spark"]);
+    expect(await ed(page, (p) => [p.tracks.map((t) => t.type), p.media.length, p.autoTitle])).toEqual([["visual", "scene", "audio"], 0, true]);
+    expect(await ed(page, (p) => p.title)).toMatch(/^Spark · .+ · 0 media$/); // (auto title: name, date, media count)
     await expect(page.locator("spark-editor").locator(".chip")).toHaveText(/Saved in this browser/);
     w.check();
   });

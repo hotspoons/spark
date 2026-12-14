@@ -160,6 +160,9 @@ class Timeline extends DragMixin(LitElement) {
       ...(hasSound(c, t, m) ? [{ label: c.muted ? "Unmute clip" : "Mute clip", icon: c.muted ? "speaker-wave" : "speaker-x-mark", action: () => toggle("muted") },
         { label: "Reset level to 100%", icon: "adjustments-vertical", disabled: (c.volume ?? 1) === 1, action: () => store.update((p) => (index(p).clips.get(c.id).volume = 1)) }] : []),
       ...this.fadeItems({ kind: "clip", id: c.id }, c),
+      ...(m ? [{ separator: true }, store.shared.some((x) => x.id === m.id)
+        ? { label: "Its media is in the shared library", icon: "check", disabled: true }
+        : { label: "Add its media to the shared library", icon: "circle-stack", action: () => act.promote(m.id) }] : []),
       { separator: true },
       { label: "Delete clip", icon: "trash", tone: "danger", shortcut: "Del", action: act.deleteSelection },
     ]);
@@ -177,6 +180,8 @@ class Timeline extends DragMixin(LitElement) {
       { label: "Span the whole spark", icon: "arrows-pointing-out", action: () => store.update((p) => { const x = p.scene.objects.find((y) => y.id === o.id); x.start = 0; x.dur = p.duration; }) },
       { label: "Duplicate", icon: "document-duplicate", shortcut: "Ctrl+D", action: act.duplicateSelection },
       ...this.fadeItems({ kind: "object", id: o.id }, o),
+      ...[o.mesh, o.map].map(act.mediaById).filter((m) => m && !store.shared.some((x) => x.id === m.id))
+        .map((m) => ({ label: `Add ${m.name} to the shared library`, icon: "circle-stack", action: () => act.promote(m.id) })),
       { separator: true },
       { label: "Delete object", icon: "trash", tone: "danger", shortcut: "Del", action: act.deleteSelection },
     ]);

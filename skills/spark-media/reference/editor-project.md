@@ -20,7 +20,7 @@ Older `.spark-project.json` files (a single JSON with `mediaData: { id: dataURI 
 {
   "format": "spark-editor/1",
   "id": "p_demo1",                        // any unique string. Opening a file with the same id replaces that project.
-  "title": "My spark",
+  "title": "My spark",                    // omit it (or set "autoTitle": true) for the editor's "Spark · <date> · <n> media" title
   "size": [960, 540], "duration": 10, "background": "#000000", "loop": true,
   "controls": { "fullscreen": true, "volume": true, "navigate": false },
   "media": [                              // the library

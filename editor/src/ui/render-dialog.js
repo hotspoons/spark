@@ -1,10 +1,12 @@
-// <se-render>: Export → Video. Pick resolution, frame rate, quality, format and sound; renders offline with
-// a progress bar (frame count, time left) and Cancel; downloads the file when done.
+// <se-render>: Export → Video / sound. Pick resolution, frame rate, quality, format (or sound only, as WAV) and
+// sound; renders offline with a progress bar (frame count, time left) and Cancel. The file downloads and/or
+// goes into the shared media library (and this project's media).
 import { LitElement, html, css } from "lit";
 import { store } from "../store.js";
+import * as act from "../actions.js";
 import { icon } from "../foyer/icons.js";
 import { toast } from "../foyer/toast.js";
-import { renderVideo, renderFrames, capabilities, outputSize, Cancelled } from "../render-video.js";
+import { renderVideo, renderFrames, renderSound, capabilities, outputSize, Cancelled } from "../render-video.js";
 import { base } from "./styles.js";
 
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
@@ -35,10 +37,13 @@ class RenderDialog extends LitElement {
 
   constructor() {
     super();
-    this._opts = { resolution: "stage", fps: 30, quality: "high", format: "mp4", audio: true };
+    this._opts = { resolution: "stage", fps: 30, quality: "high", format: "mp4", audio: true, download: true, library: false, toProject: false };
   }
 
-  async open() {
+  // open("sound") starts on sound only (WAV); open() or open("video") on a video format.
+  async open(kind = "video") {
+    const f = this._opts.format;
+    this._opts = { ...this._opts, format: kind === "sound" ? "wav" : f === "wav" ? "mp4" : f };
     this._open = true;
     this._job = null;
     this.refreshCaps();
@@ -47,7 +52,7 @@ class RenderDialog extends LitElement {
   async refreshCaps() {
     const [w, h] = outputSize(store.project, this._opts.resolution);
     this._caps = await capabilities(w, h);
-    if (!this._caps[this._opts.format].video) {
+    if (this._opts.format !== "wav" && !this._caps[this._opts.format].video) {
       const other = this._opts.format === "mp4" ? "webm" : "mp4";
       if (this._caps[other].video) this._opts = { ...this._opts, format: other };
     }
@@ -63,14 +68,19 @@ class RenderDialog extends LitElement {
     this._job = { stage: "Starting", frame: 0, total: 1, ctl, t0 };
     const job = (patch) => (this._job = { ...this._job, ...patch });
     try {
-      const fn = frames ? renderFrames : renderVideo;
-      const r = await fn(store.project, this._opts, { signal: ctl.signal, onStage: (stage) => job({ stage }), onProgress: (frame, total) => job({ frame, total }) });
+      const o = this._opts, fn = frames ? renderFrames : o.format === "wav" ? renderSound : renderVideo;
+      const r = await fn(store.project, o, { signal: ctl.signal, onStage: (stage) => job({ stage }), onProgress: (frame, total) => job({ frame, total }) });
       const name = `${(store.project.title || "spark").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "spark"}.${r.ext}`;
-      const url = URL.createObjectURL(r.blob);
-      Object.assign(document.createElement("a"), { href: url, download: name }).click();
-      job({ done: { name, url, size: r.blob.size, secs: (performance.now() - t0) / 1000, info: r } });
+      const url = URL.createObjectURL(r.blob), toLibrary = o.library && !frames, where = [];
+      if (o.download || !toLibrary) (Object.assign(document.createElement("a"), { href: url, download: name }).click(), where.push("downloaded"));
+      if (toLibrary) {
+        job({ stage: "Adding to the shared library" });
+        r.media = await act.addToLibrary(r.blob, name, { toProject: o.toProject });
+        where.push(o.toProject ? "added to the shared library and this project" : "added to the shared library");
+      }
+      job({ done: { name, url, size: r.blob.size, secs: (performance.now() - t0) / 1000, info: r, where: where.join(", ") } });
       window.dispatchEvent(new CustomEvent("spark:rendered", { detail: r })); // (for tests and integrations)
-      toast(`Rendered ${name}`);
+      toast(`Rendered ${name}: ${where.join(", ")}`);
     } catch (e) {
       if (e instanceof Cancelled) (this._job = null), toast("Render cancelled");
       else job({ error: e.message || String(e) });
@@ -81,8 +91,9 @@ class RenderDialog extends LitElement {
     const j = this._job;
     if (j.done) {
       const d = j.done, i = d.info;
-      return html`<div class="done">${icon("check-circle", 14)} <b>${d.name}</b> · ${(d.size / 1048576).toFixed(1)} MB · ${i.width}×${i.height} · ${i.fps} fps · ${i.frames} frames
-        ${i.videoCodec ? html` · ${i.videoCodec}${i.audioCodec ? ` + ${i.audioCodec}` : ", no sound"}` : ""} · rendered in ${clock(d.secs)}
+      return html`<div class="done">${icon("check-circle", 14)} <b>${d.name}</b> · ${(d.size / 1048576).toFixed(1)} MB ·
+        ${i.audioOnly ? `${i.seconds.toFixed(1)}s · ${i.channels === 2 ? "stereo" : `${i.channels} ch`} · ${i.sampleRate / 1000} kHz` : `${i.width}×${i.height} · ${i.fps} fps · ${i.frames} frames`}
+        ${i.videoCodec ? html` · ${i.videoCodec}${i.audioCodec ? ` + ${i.audioCodec}` : ", no sound"}` : ""} · rendered in ${clock(d.secs)} · ${d.where}
         <div style="margin-top:6px"><a href=${d.url} download=${d.name} style="color:var(--color-accent-3)">Download again</a></div></div>`;
     }
     if (j.error) return html`<div class="note warn">${icon("exclamation-triangle", 13)} ${j.error}</div>`;
@@ -96,33 +107,41 @@ class RenderDialog extends LitElement {
     if (!this._open) return "";
     const o = this._opts, caps = this._caps, p = store.project, [w, h] = outputSize(p, o.resolution);
     const busy = this._job && !this._job.done && !this._job.error, cur = caps?.[o.format];
-    const noEncoder = caps && !caps.mp4.video && !caps.webm.video;
+    const sound = o.format === "wav", noEncoder = !sound && caps && !caps.mp4.video && !caps.webm.video;
     const close = () => (busy ? this._job.ctl.abort() : (this._open = false));
     return html`<div class="back" @click=${(e) => e.target === e.currentTarget && !busy && close()}>
       <div class="box" role="dialog" aria-label="Render video">
-        <div class="head">${icon("computer-desktop", 18)} Render video <span class="grow"></span>
+        <div class="head">${icon(sound ? "musical-note" : "computer-desktop", 18)} ${sound ? "Render sound" : "Render video"} <span class="grow"></span>
           <button class="btn icon ghost" ?disabled=${busy} @click=${close} aria-label="Close">${icon("x-mark", 16)}</button></div>
         <div class="body">
-          <div class="f"><label>Resolution</label><select ?disabled=${busy} @change=${(e) => this.set("resolution", e.target.value)}>
+          ${sound ? "" : html`<div class="f"><label>Resolution</label><select ?disabled=${busy} @change=${(e) => this.set("resolution", e.target.value)}>
             ${RESOLUTIONS.map(([v, l]) => html`<option value=${v} ?selected=${o.resolution === v}>${l} · ${outputSize(p, v).join("×")}</option>`)}</select></div>
           <div class="f"><label>Frame rate</label><select ?disabled=${busy} @change=${(e) => this.set("fps", +e.target.value)}>
             ${[24, 25, 30, 50, 60].map((f) => html`<option value=${f} ?selected=${o.fps === f}>${f} fps</option>`)}</select></div>
           <div class="f"><label>Quality</label><select ?disabled=${busy} @change=${(e) => this.set("quality", e.target.value)}>
-            ${[["low", "Low (small file)"], ["medium", "Medium"], ["high", "High"], ["best", "Best (large file)"]].map(([v, l]) => html`<option value=${v} ?selected=${o.quality === v}>${l}</option>`)}</select></div>
+            ${[["low", "Low (small file)"], ["medium", "Medium"], ["high", "High"], ["best", "Best (large file)"]].map(([v, l]) => html`<option value=${v} ?selected=${o.quality === v}>${l}</option>`)}</select></div>`}
           <div class="f"><label>Format</label><select ?disabled=${busy} @change=${(e) => this.set("format", e.target.value)}>
             <option value="mp4" ?selected=${o.format === "mp4"} ?disabled=${caps && !caps.mp4.video}>MP4${caps?.mp4.video ? ` (${caps.mp4.video}${caps.mp4.audio ? " + " + caps.mp4.audio : ""})` : caps ? " (not available)" : ""}</option>
             <option value="webm" ?selected=${o.format === "webm"} ?disabled=${caps && !caps.webm.video}>WebM${caps?.webm.video ? ` (${caps.webm.video}${caps.webm.audio ? " + " + caps.webm.audio : ""})` : caps ? " (not available)" : ""}</option>
+            <option value="wav" ?selected=${sound}>Sound only (WAV)</option>
           </select></div>
-          <div class="f"><label>Sound</label><label class="check" style="display:flex;gap:6px;align-items:center;font-size:12px">
-            <input type="checkbox" .checked=${o.audio} ?disabled=${busy || (cur && !cur.audio)} @change=${(e) => this.set("audio", e.target.checked)}> Include the mixed sound${cur && !cur.audio ? " (no audio encoder here)" : ""}</label></div>
-          <div class="note">${p.duration}s at ${o.fps} fps is ${Math.round(p.duration * o.fps)} frames, rendered one by one at exact times. Playback hiccups can't affect the file, and it can take longer or shorter than real time.</div>
+          ${sound ? "" : html`<div class="f"><label>Sound</label><label class="check" style="display:flex;gap:6px;align-items:center;font-size:12px">
+            <input type="checkbox" .checked=${o.audio} ?disabled=${busy || (cur && !cur.audio)} @change=${(e) => this.set("audio", e.target.checked)}> Include the mixed sound${cur && !cur.audio ? " (no audio encoder here)" : ""}</label></div>`}
+          <div class="f"><label>Send to</label><div style="display:flex;flex-direction:column;gap:4px;font-size:12px">
+            <label class="check" style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="download" .checked=${o.download} ?disabled=${busy} @change=${(e) => this.set("download", e.target.checked)}> Download the file</label>
+            <label class="check" style="display:flex;gap:6px;align-items:center" title="Media in the shared library can be used in every project"><input type="checkbox" name="library" .checked=${o.library} ?disabled=${busy} @change=${(e) => this.set("library", e.target.checked)}> Add to the shared media library</label>
+            <label class="check" style="display:flex;gap:6px;align-items:center;padding-left:20px;${o.library ? "" : "opacity:.5"}"><input type="checkbox" name="toProject" .checked=${o.toProject} ?disabled=${busy || !o.library} @change=${(e) => this.set("toProject", e.target.checked)}> and to this project's media</label>
+          </div></div>
+          <div class="note">${sound
+            ? `The ${p.duration}s mix of every sound in the spark (levels, fades and mutes applied), as 48 kHz stereo WAV.`
+            : `${p.duration}s at ${o.fps} fps is ${Math.round(p.duration * o.fps)} frames, rendered one by one at exact times. Playback hiccups can't affect the file, and it can take longer or shorter than real time.`}</div>
           ${noEncoder ? html`<div class="note warn">This browser can't encode video (no WebCodecs encoder). You can still export every frame as PNG plus the sound as WAV in a zip, with the ffmpeg command to join them.</div>` : ""}
           ${this._job ? this.progress() : ""}
         </div>
         <div class="foot">
           ${busy ? html`<button class="btn danger" @click=${() => this._job.ctl.abort()}>Cancel</button>`
-            : html`<button class="btn" @click=${() => this.start(true)} title="PNG frames + WAV, for ffmpeg or an editor">${icon("arrow-down-tray", 13)} Frames (zip)</button>
-              <button class="btn primary" ?disabled=${!caps || noEncoder} @click=${() => this.start(false)}>${icon("play", 13)} Render ${w}×${h}</button>`}
+            : html`${sound ? "" : html`<button class="btn" @click=${() => this.start(true)} title="PNG frames + WAV, for ffmpeg or an editor (always downloads)">${icon("arrow-down-tray", 13)} Frames (zip)</button>`}
+              <button class="btn primary" ?disabled=${(!sound && !caps) || noEncoder || (!o.download && !o.library)} @click=${() => this.start(false)}>${icon("play", 13)} ${sound ? "Render sound" : `Render ${w}×${h}`}</button>`}
         </div>
       </div>
     </div>`;

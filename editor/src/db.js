@@ -2,7 +2,9 @@
 // unavailable (private modes, sandboxed frames) everything falls back to memory for the session, and
 // the editor tells the user to save a project file instead.
 
-const DB = "spark-editor", VERSION = 1, STORES = ["media", "projects", "meta"];
+// media: id -> { meta, blob }; projects: id -> project; meta: small settings (open tabs, last project);
+// library: id -> media meta of the shared library (the blobs live in "media", shared by everything)
+const DB = "spark-editor", VERSION = 2, STORES = ["media", "projects", "meta", "library"];
 const memory = Object.fromEntries(STORES.map((s) => [s, new Map()]));
 let dbp = null;
 export let persistent = false;

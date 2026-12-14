@@ -139,6 +139,7 @@ test.describe("video export from the editor", () => {
         Object.assign(cs.find((c) => c.id === b.id), box, { dur: 1, style: { ...cs[0].style, background: "#0000ff" } });
         d.duration = 2;
       });
+      s.rename("Colours");
     });
   }
   async function exportVideo(page, format) {
@@ -179,7 +180,7 @@ test.describe("video export from the editor", () => {
       const w = watchErrors(page);
       await colourProject(page);
       const dl = await exportVideo(page, format);
-      expect(dl.suggestedFilename()).toBe(`untitled-spark.${format}`);
+      expect(dl.suggestedFilename()).toBe(`colours.${format}`);
       const info = await inspect(page, readFileSync(await dl.path()), `video/${format}`);
       expect(info.width).toBe(960);
       expect(info.height).toBe(540);
@@ -193,6 +194,55 @@ test.describe("video export from the editor", () => {
       w.check();
     });
   }
+
+  test("Sound only: a WAV of the mix (48 kHz stereo, the spark's length, with the jingle in it)", async ({ page }) => {
+    test.setTimeout(90_000);
+    const w = watchErrors(page);
+    await colourProject(page);
+    await page.locator("spark-editor").getByText("Export").first().click();
+    await menuPick(page, "Sound only");
+    const dlg = page.locator("se-render");
+    await expect(dlg.getByText("Render sound").first()).toBeVisible();
+    await expect(dlg.getByText("Frames (zip)")).toHaveCount(0); // (no picture options for sound)
+    const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 60_000 }), dlg.locator("button.primary").click()]);
+    expect(dl.suggestedFilename()).toBe("colours.wav");
+    const bytes = readFileSync(await dl.path());
+    expect(bytes.subarray(0, 4).toString()).toBe("RIFF");
+    expect(bytes.subarray(8, 12).toString()).toBe("WAVE");
+    expect([bytes.readUInt16LE(22), bytes.readUInt32LE(24)]).toEqual([2, 48000]);
+    const seconds = bytes.readUInt32LE(40) / (2 * 2 * 48000);
+    expect(seconds).toBeCloseTo(2, 1);
+    let peak = 0;
+    for (let i = 44; i < bytes.length; i += 2) peak = Math.max(peak, Math.abs(bytes.readInt16LE(i)));
+    expect(peak / 0x7fff).toBeGreaterThan(0.05);
+    await expect(dlg.locator(".done")).toContainText(/stereo · 48 kHz/);
+    w.check();
+  });
+
+  test("a render can go to the shared media library (and this project) instead of downloading", async ({ page }) => {
+    test.setTimeout(150_000);
+    await colourProject(page);
+    await page.locator("spark-editor").getByText("Export").first().click();
+    await menuPick(page, "Video");
+    const dlg = page.locator("se-render");
+    await dlg.locator("input[name=download]").uncheck();
+    await expect(dlg.locator("button.primary")).toBeDisabled(); // (nowhere to send it)
+    await dlg.locator("input[name=library]").check();
+    await dlg.locator("input[name=toProject]").check();
+    let downloaded = false;
+    page.on("download", () => (downloaded = true));
+    await dlg.locator("button.primary").click();
+    await expect(dlg.locator(".done")).toContainText(/added to the shared library and this project/, { timeout: 120_000 });
+    expect(downloaded).toBe(false);
+    const shared = await ed(page, (p, s) => s.shared.map((m) => [m.name, m.type, Math.round(m.duration)]));
+    expect(shared).toEqual([["colours.mp4", "video", 2]]);
+    expect(await ed(page, (p) => p.media.map((m) => m.name))).toContain("colours.mp4");
+    await expect(page.locator("se-palette .section.shared .item")).toHaveCount(1);
+    // Another project sees it in the shared library.
+    await ed(page, (p, s, a) => a.newProjectAction());
+    await expect.poll(() => ed(page, (p) => p.media.length)).toBe(0);
+    await expect(page.locator("se-palette .section.shared .item")).toHaveCount(1);
+  });
 
   test("4K: a 3840×2160 render", async ({ page }) => {
     test.setTimeout(180_000);

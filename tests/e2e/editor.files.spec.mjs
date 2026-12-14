@@ -139,7 +139,8 @@ test.describe("projects, settings and inspector", () => {
     await ed(page, (p, s) => s.save());
     await page.locator("spark-editor").getByText("Project").first().click();
     await menuPick(page, "New project");
-    await expect.poll(() => ed(page, (p) => p.title)).toBe("Untitled spark");
+    await expect.poll(() => ed(page, (p) => p.title)).toMatch(/^Spark · /);
+    await expect(page.locator("se-tabs .tab")).toHaveCount(2);
     await ed(page, (p, s) => s.update((d) => (d.title = "Second")));
     await ed(page, (p, s) => s.save());
     await page.locator("spark-editor").getByText("Project").first().click();
@@ -163,7 +164,7 @@ test.describe("projects, settings and inspector", () => {
     expect(frame.height / frame.width).toBeCloseTo(960 / 540, 1);
   });
 
-  test("typing into a number field (double-click) edits the clip; title edits rename the project", async ({ page }) => {
+  test("typing into a number field (double-click) edits the clip; clicking the active tab's title renames the project", async ({ page }) => {
     await openEditor(page);
     await ed(page, (p, s, a) => a.addClip(null, null, 0));
     const start = page.locator("se-inspector foyer-number").first();
@@ -173,10 +174,12 @@ test.describe("projects, settings and inspector", () => {
     await input.fill("2.5");
     await input.press("Enter");
     await expect.poll(() => ed(page, (p) => p.tracks[0].clips[0].start)).toBe(2.5);
-    const title = page.locator("spark-editor").locator("input.title");
+    await page.locator("se-tabs .tab.active .name").click();
+    const title = page.locator("se-tabs .tab.active input");
     await title.fill("Renamed");
     await title.press("Enter");
-    expect(await ed(page, (p) => p.title)).toBe("Renamed");
+    expect(await ed(page, (p) => [p.title, p.autoTitle])).toEqual(["Renamed", false]);
+    await expect(page.locator("se-tabs .tab.active .name")).toHaveText("Renamed");
   });
 
   test("where browser storage is blocked, the editor still works and says so", async ({ page }) => {

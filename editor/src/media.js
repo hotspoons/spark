@@ -133,6 +133,15 @@ export async function blobFor(id) {
   return (await db.get("media", id))?.blob || null;
 }
 
+// ---------- the shared library: media available to every project (metas here, blobs in "media")
+export const listShared = async () => (await Promise.all((await db.keys("library")).map((k) => db.get("library", k)))).filter(Boolean).sort((a, b) => (b.added || 0) - (a.added || 0));
+export async function share(meta) {
+  if (!(await db.get("media", meta.id))) throw new Error("its file is missing from browser storage");
+  await db.put("library", meta.id, { ...meta, added: Date.now() });
+}
+export const unshare = (id) => db.del("library", id);
+export const isShared = async (id) => !!(await db.get("library", id));
+
 export async function forget(id) {
   await db.del("media", id);
   const u = urls.get(id);
