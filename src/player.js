@@ -6,6 +6,7 @@ import { Scene, toColor } from "./scene.js";
 import { resolveControls } from "./controls.js";
 import { Navigator } from "./nav.js";
 import { anchorPlane, placeOnPlane } from "./world.js";
+import { ICONS } from "./icons.js";
 
 const CSS = `
 .spark-player{position:relative;width:100%;overflow:hidden;border-radius:12px;background:#000;font:13px system-ui,sans-serif;user-select:none;-webkit-user-select:none;outline:none}
@@ -16,13 +17,24 @@ const CSS = `
 .spark-world{position:absolute;left:0;top:0;transform-origin:0 0;pointer-events:none}
 .spark-layer{position:absolute;display:block;transform-origin:50% 50%;max-width:none;margin:0;box-sizing:border-box}
 .spark-text{display:flex;align-items:center;justify-content:center;text-align:center;color:#fff;font:800 56px/1.1 system-ui,sans-serif;text-shadow:0 2px 14px rgba(0,0,0,.6);white-space:pre-line;pointer-events:none}
-.spark-big{position:absolute;inset:0;margin:auto;width:80px;height:80px;border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:30px;cursor:pointer;padding-left:6px}
+.spark-player.spark-maxed{position:fixed;inset:0;z-index:2147483647;max-width:none!important;width:100%;height:100%;aspect-ratio:auto!important;border-radius:0}
+.spark-center{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:22px;pointer-events:none;opacity:0;transition:opacity .2s}
+.spark-center button{pointer-events:auto;width:84px;height:84px;border-radius:50%;border:0;background:rgba(10,8,16,.6);color:#fff;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font:600 11px/1 system-ui,sans-serif;letter-spacing:.3px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);transition:transform .15s,background .15s}
+.spark-center button:hover{transform:scale(1.07);background:rgba(10,8,16,.8)}
+.spark-center svg{width:36px;height:36px}
+.spark-center .spark-explore svg{width:30px;height:30px}
+.spark-player:hover .spark-center,.spark-player.spark-paused .spark-center{opacity:1}
+.spark-player.spark-exploring .spark-center{opacity:0}
+.spark-player.spark-exploring .spark-center button{pointer-events:none}
 .spark-bar{position:absolute;left:0;right:0;bottom:0;display:flex;gap:10px;align-items:center;padding:10px 12px 8px;background:linear-gradient(transparent,rgba(0,0,0,.7));color:#fff;opacity:0;transition:opacity .2s}
 .spark-hint{position:absolute;right:10px;top:10px;padding:5px 9px;border-radius:6px;background:rgba(0,0,0,.55);color:#fff;font-size:12px;opacity:0;transition:opacity .2s;pointer-events:none}
-.spark-player:hover .spark-bar,.spark-player.spark-paused .spark-bar,.spark-player:focus-within .spark-bar,
-.spark-player:hover .spark-hint,.spark-player.spark-paused .spark-hint{opacity:1}
-.spark-player.spark-locked .spark-hint,.spark-player.spark-moved .spark-hint,.spark-player.spark-locked .spark-bar{opacity:0}
-.spark-bar button{background:none;border:0;color:#fff;font-size:15px;cursor:pointer;min-width:22px;padding:0}
+.spark-player:hover .spark-bar,.spark-player.spark-paused .spark-bar,.spark-player:focus-within .spark-bar{opacity:1}
+.spark-player.spark-exploring .spark-hint{opacity:1}
+.spark-player.spark-locked .spark-bar{opacity:0}
+.spark-player.spark-drag .spark-stage{cursor:grab}
+.spark-bar button{background:none;border:0;color:#fff;cursor:pointer;width:26px;height:26px;padding:3px;display:flex;opacity:.9}
+.spark-bar button:hover{opacity:1}
+.spark-bar svg{width:100%;height:100%}
 .spark-bar input{accent-color:#ffb347;margin:0}
 .spark-bar .spark-seek{flex:1}
 .spark-bar .spark-vol{width:70px}
@@ -114,18 +126,25 @@ export class Player {
       this.layers.push({ id: L.id, node, wrap, L });
     }
 
-    const big = (this.big = h("button", "spark-big", "▶"));
-    big.setAttribute("aria-label", "Play");
-    const bar = h("div", "spark-bar");
-    const button = (text, label, onclick) => {
-      const b = h("button", "", text);
+    const button = (icon, label, onclick, cls = "") => {
+      const b = h("button", cls);
+      b.innerHTML = ICONS[icon];
       b.setAttribute("aria-label", label);
       b.title = label;
       b.addEventListener("click", (e) => (e.stopPropagation(), onclick()));
       return b;
     };
+    const setIcon = (b, icon) => b && b.dataset.icon !== icon && ((b.dataset.icon = icon), (b.innerHTML = ICONS[icon]));
+    this.setIcon = setIcon;
     const toggle = () => (this.playing ? this.pause() : this.play());
-    this.btn = button("▶", "Play or pause (space)", toggle);
+
+    // Big centre buttons, shown on hover and while paused: play/pause, and Explore for navigable scenes.
+    const center = h("div", "spark-center");
+    this.bigBtn = button("play", "Play or pause", toggle);
+    center.append(this.bigBtn);
+
+    const bar = h("div", "spark-bar");
+    this.btn = button("play", "Play or pause (space)", toggle);
     this.range = Object.assign(h("input", "spark-seek"), { type: "range", min: 0, max: 1000, value: 0 });
     this.range.setAttribute("aria-label", "Seek");
     this.range.addEventListener("input", () => this.seek((this.range.value / 1000) * this.duration));
@@ -133,27 +152,39 @@ export class Player {
     bar.append(this.btn, this.range, this.time);
 
     const c = this.controls;
+    stage.addEventListener("click", () => this.nav?.exploring || toggle());
     if (c.navigate && this.scenes.length) {
       const opts = typeof c.navigate === "object" ? c.navigate : {};
-      this.nav = new Navigator(root, stage, opts);
+      const hint = h("div", "spark-hint");
+      this.nav = new Navigator(root, stage, opts, (nav) => {
+        root.classList.toggle("spark-exploring", nav.exploring);
+        root.classList.toggle("spark-locked", nav.locked);
+        root.classList.toggle("spark-drag", nav.dragLook);
+        hint.textContent = `${nav.dragLook ? "Drag" : "Move the mouse"} to look · WASD/arrows move & turn · Q E strafe · R F fly · Shift faster · Esc to leave`;
+      });
       this.navScene = this.scenes.find((s) => s.id === opts.layer) || this.scenes[0];
-      this.resetBtn = button("⌖", "Back to the authored camera", () => this.nav.reset());
+      const explore = button("explore", "Explore the 3-D scene", () => this.nav.enter(), "spark-explore");
+      explore.insertAdjacentHTML("beforeend", "<span>Explore</span>");
+      center.append(explore);
+      this.resetBtn = button("recenter", "Back to the authored camera", () => this.nav.recenter());
       bar.append(this.resetBtn);
       root.classList.add("spark-nav");
-      root.append(h("div", "spark-hint", "Click to look · WASD/arrows move & turn · Q E strafe · R F fly · Shift faster · Esc release"));
-      document.addEventListener("pointerlockchange", () => root.classList.toggle("spark-locked", this.nav.locked));
-    } else stage.addEventListener("click", toggle);
+      root.append(hint);
+    }
     if (c.volume) {
-      this.muteBtn = button("🔊", "Mute (m)", () => (this.muted = !this.muted));
+      this.muteBtn = button("volume", "Mute (m)", () => (this.muted = !this.muted));
       this.vol = Object.assign(h("input", "spark-vol"), { type: "range", min: 0, max: 1, step: 0.05, value: 1 });
       this.vol.setAttribute("aria-label", "Volume");
       this.vol.addEventListener("input", () => ((this.volume = +this.vol.value), (this.muted = false)));
       bar.append(this.muteBtn, this.vol);
     }
-    if (c.fullscreen && (root.requestFullscreen || root.webkitRequestFullscreen))
-      bar.append(button("⛶", "Full screen (f)", () => this.fullscreen()));
-    root.append(big, bar);
-    big.addEventListener("click", toggle);
+    if (c.fullscreen) {
+      this.fsBtn = button("fullscreen", "Full screen (f)", () => this.fullscreen());
+      bar.append(this.fsBtn);
+      // Esc leaves the in-page "maximised" fallback, as it does real full screen.
+      document.addEventListener("keydown", (e) => e.code === "Escape" && root.classList.contains("spark-maxed") && !this.nav?.exploring && this.fullscreen());
+    }
+    root.append(center, bar);
     for (const l of this.layers)
       if (l.wrap) l.sc = this.scenes.find((s) => s.id === l.L.sceneLayer) || this.navScene || this.scenes[0];
     root.addEventListener("keydown", (e) => {
@@ -182,7 +213,6 @@ export class Player {
     if (this.T === 0) this.cues(-1, 0);
     this.playing = true;
     this.root.classList.remove("spark-paused");
-    this.big.style.display = "none";
     this.root.focus({ preventScroll: true });
   }
 
@@ -194,12 +224,22 @@ export class Player {
 
   seek(t) {
     this.T = Math.max(0, Math.min(this.duration, t));
-    this.big.style.display = "none";
   }
 
+  // Real full screen where the page may use it; otherwise (e.g. a sandboxed frame without
+  // allow="fullscreen") the player maximises to fill the window instead.
   fullscreen() {
-    if (fsElement() === this.root) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
-    else (this.root.requestFullscreen || this.root.webkitRequestFullscreen).call(this.root);
+    const root = this.root, maxed = (on) => root.classList.toggle("spark-maxed", on);
+    if (root.classList.contains("spark-maxed")) return maxed(false);
+    if (fsElement() === root) return (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    const req = root.requestFullscreen || root.webkitRequestFullscreen;
+    const allowed = document.fullscreenEnabled ?? document.webkitFullscreenEnabled;
+    if (!req || allowed === false) return maxed(true);
+    try {
+      req.call(root)?.catch?.(() => maxed(true));
+    } catch {
+      maxed(true);
+    }
   }
 
   advance(dt) {
@@ -241,7 +281,6 @@ export class Player {
       const key = this.navScene.id + ".camera";
       state[key] = this.nav.camera(state[key], dt);
       this.resetBtn.style.display = this.nav.active ? "" : "none";
-      this.root.classList.toggle("spark-moved", this.nav.active);
     }
     for (const l of this.layers) if (l.wrap && l.sc) this.placeWorld(l, state);
     this.syncMedia(media);
@@ -255,8 +294,11 @@ export class Player {
     }
     this.range.value = Math.round((this.T / this.duration) * 1000);
     this.time.textContent = `${clock(this.T)} / ${clock(this.duration)}`;
-    this.btn.textContent = this.playing ? "❚❚" : "▶";
-    if (this.muteBtn) this.muteBtn.textContent = this.muted || this.volume === 0 ? "🔇" : "🔊";
+    const pp = this.playing ? "pause" : "play";
+    this.setIcon(this.btn, pp);
+    this.setIcon(this.bigBtn, pp);
+    this.setIcon(this.muteBtn, this.muted || this.volume === 0 ? "muted" : "volume");
+    this.setIcon(this.fsBtn, fsElement() === this.root || this.root.classList.contains("spark-maxed") ? "exitFullscreen" : "fullscreen");
   }
 
   placeWorld(l, state) {

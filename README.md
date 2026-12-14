@@ -1,7 +1,7 @@
 # ✦ Spark Media
 
 Fallback-friendly multimedia embeds. A *spark* is ordinary media (images, animated GIFs, video, audio,
-GLB models) plus a small JSON timeline. On a page that loads `spark.min.js` (about 29 KB, no
+GLB models) plus a small JSON timeline. On a page that loads `spark.min.js` (about 32 KB, no
 dependencies), the pieces come together as one timed show with layers, tweens, a 3-D scene and synced
 sound. On a page without it, people see the plain media one after another, and a spark link is just a link.
 
@@ -88,8 +88,8 @@ controls are opt-in. Each source below overrides the one before it:
 3. the spark's manifest: `"controls": { "navigate": { "speed": 2.5 }, "volume": true }` or `["navigate", "volume"]`
 4. the embed itself: `data-spark-controls="navigate -volume"` (a leading `-` turns a control off)
 
-- **navigate** makes the 3-D scene walkable. W/S or ↑/↓ move, A/D or ←/→ turn, Q/E or Insert/Home strafe, R/F or PageUp/PageDown fly, and Shift goes faster. Clicking captures the mouse to look around, and Esc lets go. The authored camera runs until the viewer touches a control, and the ⌖ button hands it back. Options are `speed`, `turn` and `layer` (which scene, when there are several).
-- **fullscreen** adds a ⛶ button (or press F when navigation is off). The stage letterboxes to fit the screen.
+- **navigate** makes the 3-D scene walkable. W/S or ↑/↓ move, A/D or ←/→ turn, Q/E or Insert/Home strafe, R/F or PageUp/PageDown fly, and Shift goes faster. Hovering shows a large **Explore** button beside the big play/pause button. It captures the mouse to look around, and Esc lets go. Where the page can't capture the mouse (a sandboxed frame), it falls back to drag-to-look. Clicking the scene only plays and pauses. The authored camera runs until the viewer touches a control, and the ⌖ button hands it back. Options are `speed`, `turn` and `layer` (which scene, when there are several).
+- **fullscreen** adds a full-screen button (or press F when navigation is off). The stage letterboxes to fit the screen. Where real full screen isn't allowed (a sandboxed iframe without `allow="fullscreen"`), the player fills the window instead, and Esc or the button restores it.
 - **volume** adds mute (or press M) and a volume slider, which scale every asset's own `volume`.
 
 ## GIFs follow the clock
@@ -110,7 +110,7 @@ npm run build      # dist/spark.min.js + dist/spark-demo.html (library and media
 npm run assets     # regenerate the stand-in demo media (needs ffmpeg; FFMPEG=/path/to/ffmpeg)
 ```
 
-Sources are in `src/`: `spark.js` (discovery and API), `player.js`, `controls.js`, `nav.js`, `timeline.js`, `world.js`, `assets.js`, `gif.js`,
+Sources are in `src/`: `spark.js` (discovery and API), `player.js`, `controls.js`, `nav.js`, `icons.js`, `timeline.js`, `world.js`, `assets.js`, `gif.js`,
 `scene.js` (WebGL) and `meshes.js` (primitives and the GLB reader). The demo manifests live in `demo/`.
 
 ## Limits (v0.1)

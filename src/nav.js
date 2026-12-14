@@ -1,7 +1,8 @@
 // Optional walk-around camera for a spark's 3-D scene (controls.navigate).
-//   W/S or ↑/↓ move   A/D or ←/→ turn   Q/E or Insert/Home strafe   R/F or PageUp/PageDown fly
-//   Shift: faster   click: capture the mouse to look around   Esc: release it
-// Until the viewer touches a control the authored (timeline) camera runs; reset() hands it back.
+//   W/S or ↑/↓ move   A/D or ←/→ turn   Q/E or Insert/Home strafe   R/F or PageUp/PageDown fly   Shift: faster
+// enter() (the player's Explore button) captures the mouse to look around; Esc lets go. Where the page
+// can't capture the mouse (a sandboxed frame, say), exploring falls back to drag-to-look.
+// Until the viewer moves, the authored (timeline) camera runs; recenter() hands it back.
 
 const KEYS = {
   KeyW: "fwd", ArrowUp: "fwd", KeyS: "back", ArrowDown: "back",
@@ -12,14 +13,19 @@ const KEYS = {
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 export class Navigator {
-  constructor(root, stage, opts = {}) {
+  constructor(root, stage, opts = {}, onchange = () => {}) {
     this.speed = opts.speed || 2;
     this.turn = opts.turn || 1.8;
     this.layer = opts.layer;
     this.held = new Set();
-    this.active = false;
+    this.active = false; // the viewer's camera is in charge
+    this.exploring = false; // mouse look is on (captured, or drag-to-look)
+    this.dragLook = false;
+    this.root = root;
     this.stage = stage;
+    this.onchange = onchange;
     root.addEventListener("keydown", (e) => {
+      if (e.code === "Escape" && this.exploring && !this.locked) return this.exit();
       const k = KEYS[e.code];
       if (!k || e.metaKey || e.ctrlKey || e.altKey) return;
       e.preventDefault();
@@ -31,17 +37,58 @@ export class Navigator {
       this.fast = e.shiftKey;
     });
     root.addEventListener("focusout", () => this.held.clear());
-    stage.addEventListener("click", () => stage.requestPointerLock?.());
-    document.addEventListener("mousemove", (e) => {
-      if (!this.locked) return;
-      this.wake();
-      this.yaw += e.movementX * 0.0025;
-      this.pitch = clamp(this.pitch - e.movementY * 0.0025, -1.5, 1.5);
+    // Pointer-lock events are page-wide: only react to the ones this player asked for.
+    document.addEventListener("pointerlockchange", () => {
+      if (this.locked) this.set(true, false);
+      else if (this.exploring && !this.dragLook) this.set(false);
+      this.pending = false;
     });
+    document.addEventListener("pointerlockerror", () => this.pending && this.enterDrag());
+    document.addEventListener("mousemove", (e) => {
+      if (this.locked || (this.dragLook && this.dragging)) this.look(e.movementX, e.movementY);
+    });
+    stage.addEventListener("mousedown", (e) => {
+      if (this.dragLook) (this.dragging = true), e.preventDefault();
+    });
+    document.addEventListener("mouseup", () => (this.dragging = false));
   }
 
   get locked() {
     return document.pointerLockElement === this.stage;
+  }
+
+  set(exploring, drag = this.dragLook) {
+    this.exploring = exploring;
+    this.dragLook = exploring && drag;
+    this.onchange(this);
+  }
+
+  enter() {
+    this.root.focus({ preventScroll: true });
+    this.pending = true;
+    try {
+      const p = this.stage.requestPointerLock?.();
+      if (!this.stage.requestPointerLock) this.enterDrag();
+      else p?.catch?.(() => this.enterDrag());
+    } catch {
+      this.enterDrag();
+    }
+  }
+
+  enterDrag() {
+    this.pending = false;
+    this.set(true, true);
+  }
+
+  exit() {
+    if (this.locked) document.exitPointerLock();
+    this.set(false);
+  }
+
+  look(dx, dy) {
+    this.wake();
+    this.yaw += dx * 0.0025;
+    this.pitch = clamp(this.pitch - dy * 0.0025, -1.5, 1.5);
   }
 
   // Take over from wherever the authored camera is right now.
@@ -55,9 +102,9 @@ export class Navigator {
     this.active = true;
   }
 
-  reset() {
+  recenter() {
     this.active = false;
-    if (this.locked) document.exitPointerLock();
+    this.exit();
   }
 
   // Returns the camera to draw with: the viewer's once they've moved, else the authored one.
