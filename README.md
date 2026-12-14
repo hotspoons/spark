@@ -48,7 +48,8 @@ self-contained file). Use the library straight from Pages with
   keyframes. It goes on the selected track if it fits, else its own track, else the next free one, and
   pasting into another project tab brings its media along. Right-click a lane to paste right there.
 - **Segments** (Foyer Studio's start and finish markers): drag on the ruler to mark one (a click still seeks),
-  drag its handles to adjust it, or press I and O to set its start and finish at the playhead. Shift+Space
+  drag its handles to adjust it, or press I and O to set its start and finish at the playhead. Esc while dragging
+  cancels. The playhead has its own handle in the ruler for scrubbing, on top of any segment. Shift+Space
   plays just the segment, L loops it, and Export renders only the segment (video or sound).
 - **Camera:** the camera always has fixed start and end keyframes (the squares on its row), on the regular
   shot until you change them; key moves in between. The end follows the spark's length.

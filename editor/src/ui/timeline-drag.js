@@ -9,16 +9,20 @@ import { RULER, HEAD } from "./timeline.styles.js";
 
 const MIN = 0.1;
 
-function follow(onMove, onUp) {
-  const move = (e) => onMove(e), up = (e) => {
+// Track a drag until the pointer comes up. With `onEscape`, Esc aborts it instead (onUp isn't called).
+function follow(onMove, onUp, onEscape) {
+  const stop = () => {
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", up);
     window.removeEventListener("pointercancel", up);
-    onUp?.(e);
+    window.removeEventListener("keydown", key, true);
   };
+  const move = (e) => onMove(e), up = (e) => (stop(), onUp?.(e));
+  const key = (e) => e.key === "Escape" && (e.preventDefault(), e.stopPropagation(), stop(), onEscape());
   window.addEventListener("pointermove", move);
   window.addEventListener("pointerup", up);
   window.addEventListener("pointercancel", up);
+  if (onEscape) window.addEventListener("keydown", key, true);
 }
 
 const entity = (p, sel) => (sel.kind === "clip" ? index(p).clips.get(sel.id) : sel.kind === "object" ? p.scene.objects.find((o) => o.id === sel.id) : p.scene.camera);
@@ -31,10 +35,13 @@ function bestSnap(raw, a, b) {
 }
 
 export const DragMixin = (Base) => class extends Base {
-  // The nearest snap target within ~8px: 0, the playhead, the end, other clips' edges and keyframes.
+  // The nearest snap target within ~8px: 0, the playhead, the end, other clips' edges and keyframes. Dragging
+  // the playhead itself (exclude "playhead") snaps to those and the segment's ends instead.
   snapTime(t, exclude, alt) {
     if (!this.snap || alt) return t;
-    const p = store.project, c = [0, store.time, p.duration];
+    const p = store.project, c = [0, p.duration];
+    if (exclude !== "playhead") c.push(store.time);
+    else if (store.range) c.push(store.range.start, store.range.end);
     for (const tr of p.tracks) for (const cl of tr.clips) if (cl.id !== exclude) c.push(cl.start, end(cl), ...cl.keys.map((k) => cl.start + k.t));
     for (const o of p.scene.objects) if (o.id !== this._dragId) c.push(objStart(o), objStart(o) + objDur(o, p));
     let best = t, dist = 8 / this.zoom;
@@ -272,15 +279,27 @@ export const DragMixin = (Base) => class extends Base {
 
   // The ruler, as in Foyer Studio: click to seek, drag to mark a segment (snapping like everything else).
   rulerDown(e) {
-    if (e.button !== 0 || e.target.closest(".end-handle, .seg-handle")) return;
+    if (e.button !== 0 || e.target.closest(".end-handle, .seg-handle, .ph-grab")) return;
     e.preventDefault();
-    const x0 = e.clientX, t0 = this.snapTime(this.timeAt(e.clientX), null, e.altKey), loop = !!store.range?.loop;
+    const x0 = e.clientX, t0 = this.snapTime(this.timeAt(e.clientX), null, e.altKey), before = store.range, loop = !!before?.loop;
     let moved = false;
     follow((ev) => {
       if (!moved && Math.abs(ev.clientX - x0) <= 3) return;
       moved = true;
       store.setRange({ start: t0, end: this.snapTime(this.timeAt(ev.clientX), null, ev.altKey), loop });
-    }, (ev) => !moved && store.seek(this.snapTime(this.timeAt(ev.clientX), null, true)));
+    }, (ev) => !moved && store.seek(this.snapTime(this.timeAt(ev.clientX), null, true)),
+    () => store.setRange(before)); // (Esc: no new segment, the old one back)
+  }
+
+  // The playhead's handle in the ruler: drag it to scrub (it snaps to clip edges and the segment's ends).
+  playheadDown(e) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const t0 = store.time, grab = e.currentTarget;
+    grab.classList.add("drag");
+    follow((ev) => store.seek(this.snapTime(this.timeAt(ev.clientX), "playhead", ev.altKey)), () => grab.classList.remove("drag"),
+      () => (grab.classList.remove("drag"), store.seek(t0)));
   }
 
   // Drag a segment handle to move that end of it.
@@ -290,7 +309,8 @@ export const DragMixin = (Base) => class extends Base {
     e.stopPropagation();
     const r = store.range, fixed = edge === "l" ? r.end : r.start, bar = e.currentTarget;
     bar.classList.add("drag");
-    follow((ev) => store.setRange({ start: fixed, end: this.snapTime(this.timeAt(ev.clientX), null, ev.altKey), loop: r.loop }), () => bar.classList.remove("drag"));
+    follow((ev) => store.setRange({ start: fixed, end: this.snapTime(this.timeAt(ev.clientX), null, ev.altKey), loop: r.loop }), () => bar.classList.remove("drag"),
+      () => (bar.classList.remove("drag"), store.setRange(r)));
   }
 
   endDown(e) {

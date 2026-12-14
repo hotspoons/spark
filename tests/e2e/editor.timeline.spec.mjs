@@ -568,6 +568,59 @@ test.describe("segment (start and finish markers)", () => {
     expect(seen.some((t, i) => i && t < seen[i - 1])).toBe(true); // (it wrapped)
   });
 
+  test("Esc while dragging out a segment cancels it, keeping the segment there was", async ({ page }) => {
+    const { z } = await setup(page);
+    const t = await ticks(page);
+    // A new one, abandoned: none.
+    await page.mouse.move(t.x + 2 * z, t.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(t.x + 5 * z, t.y + 10, { steps: 6 });
+    expect(await range(page)).not.toBe(null);
+    await page.keyboard.press("Escape");
+    expect(await range(page)).toBe(null);
+    await page.mouse.move(t.x + 7 * z, t.y + 10, { steps: 3 });
+    await page.mouse.up();
+    expect(await range(page)).toBe(null); // (the drag stays over)
+    expect(await ed(page, (p, s) => s.time)).toBe(0); // (and it didn't seek either)
+    // Replacing an existing one, abandoned: the old one is back. Resizing one, abandoned: likewise.
+    await ed(page, (p, s) => s.setRange({ start: 1, end: 2 }));
+    await page.mouse.move(t.x + 4 * z, t.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(t.x + 6 * z, t.y + 10, { steps: 6 });
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    expect(await range(page)).toEqual({ start: 1, end: 2, loop: false });
+    const h = await box(page.locator("se-timeline .seg-handle.r"));
+    await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(h.x + 3 * z, h.y + h.height / 2, { steps: 6 });
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    expect(await range(page)).toEqual({ start: 1, end: 2, loop: false });
+  });
+
+  test("the playhead has a handle in the ruler: drag it to scrub, even over a segment (snapping to its ends)", async ({ page }) => {
+    const { z } = await setup(page);
+    await ed(page, (p, s) => (s.setRange({ start: 2, end: 5.3 }), s.seek(3)));
+    const t0 = await ticks(page), g = await box(page.locator("se-timeline .ph-grab"));
+    expect(Math.abs(g.x + g.width / 2 - (t0.x + 3 * z))).toBeLessThan(2);
+    await drag(page, g.x + g.width / 2, g.y + 6, 2.27 * z); // to 5.27: snaps to the segment's end at 5.3
+    expect(await ed(page, (p, s) => s.time)).toBe(5.3);
+    expect(await range(page)).toEqual({ start: 2, end: 5.3, loop: false }); // (the segment didn't move)
+    const t1 = await ticks(page), g2 = await box(page.locator("se-timeline .ph-grab"));
+    expect(Math.abs(g2.x + g2.width / 2 - (t1.x + 5.3 * z))).toBeLessThan(2); // (the handle follows the playhead)
+    await drag(page, g2.x + g2.width / 2, g2.y + 6, -1.5 * z, 0, { alt: true }); // Alt: no snapping
+    expect(await ed(page, (p, s) => s.time)).toBeCloseTo(3.8, 1);
+    // Esc mid-drag puts the playhead back.
+    const g3 = await box(page.locator("se-timeline .ph-grab"));
+    await page.mouse.move(g3.x + g3.width / 2, g3.y + 6);
+    await page.mouse.down();
+    await page.mouse.move(g3.x + 2 * z, g3.y + 6, { steps: 5 });
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    expect(await ed(page, (p, s) => s.time)).toBeCloseTo(3.8, 1);
+  });
+
   test("a segment can't outlast the spark: shortening the spark trims it", async ({ page }) => {
     await setup(page);
     await ed(page, (p, s) => s.setRange({ start: 4, end: 10 }));

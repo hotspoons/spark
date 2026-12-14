@@ -32,6 +32,13 @@ export const timelineStyles = [
     .seg-body { position: absolute; z-index: 14; pointer-events: none; background: color-mix(in oklab, var(--color-accent) 10%, transparent);
       border-left: 1px solid color-mix(in oklab, var(--color-accent) 70%, transparent); border-right: 1px solid color-mix(in oklab, var(--color-accent) 70%, transparent); }
     .seg-body.loop { background: color-mix(in oklab, #dece5c 8%, transparent); border-color: color-mix(in oklab, #dece5c 70%, transparent); }
+    /* the playhead's handle: a red tab in the ruler, above the segment, to grab and scrub */
+    .ph-grab { position: absolute; top: 0; height: 100%; width: 15px; margin-left: -7.5px; z-index: 6; cursor: grab; touch-action: none; }
+    .ph-grab::before { content: ""; position: absolute; left: 1px; right: 1px; top: 1px; height: 13px; background: var(--color-danger);
+      clip-path: polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%); filter: drop-shadow(0 1px 1px rgba(0,0,0,.5)); }
+    .ph-grab::after { content: ""; position: absolute; left: 6.5px; width: 2px; top: 12px; bottom: 0; background: var(--color-danger); }
+    .ph-grab:hover::before, .ph-grab.drag::before { background: color-mix(in oklab, var(--color-danger) 75%, #fff); }
+    .ph-grab.drag { cursor: grabbing; }
     .end-handle { position: absolute; top: 0; bottom: 0; width: 10px; margin-left: -5px; cursor: ew-resize; z-index: 3; }
     .end-handle::after { content: ""; position: absolute; left: 4px; top: 3px; bottom: 0; width: 2px; background: var(--color-warning); }
     .end-handle b { position: absolute; left: 8px; top: 1px; padding: 0 3px; border-radius: 3px; background: var(--color-surface-elevated); font: 600 9px var(--font-sans); color: var(--color-warning); letter-spacing: .06em; text-transform: uppercase; }

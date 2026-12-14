@@ -84,6 +84,8 @@ class Timeline extends DragMixin(LitElement) {
   movePlayhead() {
     const el = this.renderRoot.querySelector(".playhead");
     if (el) el.style.left = `${HEAD + this.x(store.time)}px`;
+    const grab = this.renderRoot.querySelector(".ph-grab");
+    if (grab) grab.style.left = `${this.x(store.time)}px`;
     if (store.playing) {
       // Keep the playhead in view while playing.
       const sc = this.scroller, x = HEAD + this.x(store.time);
@@ -490,6 +492,7 @@ class Timeline extends DragMixin(LitElement) {
             <div class="ticks" style="width:${width}px" @pointerdown=${this.rulerDown}>
               ${ticks}
               ${this.segRuler()}
+              <div class="ph-grab" style="left:${this.x(store.time)}px" title="Playhead: drag to scrub (Alt: no snapping)" @pointerdown=${this.playheadDown}></div>
               <div class="end-handle" style="left:${this.x(p.duration)}px" title="End of the spark: drag to change its length" @pointerdown=${this.endDown}><b>end</b></div>
             </div>
           </div>
