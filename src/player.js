@@ -49,9 +49,13 @@ const fsElement = () => document.fullscreenElement || document.webkitFullscreenE
 
 export class Player {
   // Options: base (URL that relative asset sources resolve against), ui (false hides the player's own
-  // controls, for hosts such as the editor that drive it with play()/pause()/seek()).
-  constructor(manifest, host, { base, ui = true } = {}) {
-    this.ui = ui;
+  // controls, for hosts such as the editor that drive it with play()/pause()/seek()), offline (no live
+  // clock: a renderer calls render() for each frame; implies ui: false) and renderScale (offline: scene
+  // canvases are drawn at stage size × renderScale instead of the on-screen size).
+  constructor(manifest, host, { base, ui = true, offline = false, renderScale } = {}) {
+    this.ui = ui && !offline;
+    this.offline = offline;
+    this.renderScale = renderScale;
     this.m = manifest;
     this.host = host;
     [this.W, this.H] = manifest.size || [960, 540];
@@ -66,6 +70,7 @@ export class Player {
     this.muted = false;
     this.build();
     this.render(0);
+    if (offline) return;
     const frame = (now) => {
       if (this.dead) return;
       const dt = this.last == null ? 0 : Math.min(0.25, (now - this.last) / 1000);
@@ -288,6 +293,7 @@ export class Player {
 
   render(dt) {
     const { state, media } = evaluate(this.base, this.events, this.T, prep);
+    this.state = state; // (the frame renderer reads it)
     for (const { id, node } of this.layers) {
       const s = state[id];
       node.style.display = s.visible === false ? "none" : "";
@@ -310,7 +316,7 @@ export class Player {
     for (const sc of this.scenes) {
       const s = state[sc.id];
       if (s.visible === false || s.opacity * (s.alpha ?? 1) <= 0) continue;
-      const w = Math.round(s.w * this.scale * dpr), hh = Math.round(s.h * this.scale * dpr);
+      const k = this.renderScale ?? this.scale * dpr, w = Math.round(s.w * k), hh = Math.round(s.h * k);
       if (sc.canvas.width !== w || sc.canvas.height !== hh) Object.assign(sc.canvas, { width: w, height: hh });
       sc.gl.render(sc.spec, state, sc.id + ".");
     }

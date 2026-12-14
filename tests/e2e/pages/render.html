@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Spark render test page</title>
+<style>body { margin: 0; background: #111; } #live { width: 960px; } #off { position: fixed; left: -20000px; top: 0; width: 960px; }</style>
+</head><body>
+<div id="live"></div>
+<div id="off"></div>
+<script type="module">
+  // Loads the library from source so tests can drive the offline renderer next to a live player.
+  import { Player } from "/src/player.js";
+  import { FrameRenderer, renderAudio } from "/src/render.js";
+  window.SparkTest = {
+    Player, FrameRenderer, renderAudio,
+    // Render frame t of a manifest offline at a given width; returns a PNG data URL.
+    async renderFrame(manifest, t, width = manifest.size?.[0] || 960) {
+      const host = document.getElementById("off");
+      host.textContent = "";
+      const k = width / (manifest.size?.[0] || 960);
+      const p = new Player(manifest, host, { offline: true, renderScale: k });
+      const r = new FrameRenderer(p, { width, height: Math.round((manifest.size?.[1] || 540) * k) });
+      await r.ready();
+      await r.frame(t);
+      const url = r.canvas.toDataURL("image/png");
+      p.destroy();
+      return url;
+    },
+    // A live player at time t, for screenshot comparison.
+    async live(manifest, t) {
+      const host = document.getElementById("live");
+      host.textContent = "";
+      const p = new Player(manifest, host, { ui: false });
+      await new Promise((ok) => setTimeout(ok, 800));
+      p.seek(t);
+      await new Promise((ok) => setTimeout(ok, 400));
+      window.livePlayer = p;
+    },
+  };
+  window.dispatchEvent(new Event("sparktest-ready"));
+</script>
+</body></html>

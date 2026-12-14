@@ -1,0 +1,202 @@
+// Offline rendering and video export: frames match the live player, audio is mixed as the timeline says,
+// and the exported files decode back to the right size, length, pictures and sound.
+import { test, expect } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { inflateRawSync } from "node:zlib";
+import { readZip } from "../../src/zip.js";
+import { watchErrors } from "./helpers.mjs";
+import { openEditor, ed, menuPick } from "./editor-helpers.mjs";
+
+const MIME = { png: "image/png", gif: "image/gif", svg: "image/svg+xml" };
+const inline = (s) => s.replace(/\{\{asset:([\w.-]+)\}\}/g, (_, f) => `data:${MIME[f.split(".").pop()]};base64,${readFileSync("assets/" + f).toString("base64")}`);
+const files = { poster: "/assets/poster.png", clip: "/assets/clip.mp4", loop: "/assets/loop.gif", jingle: "/assets/jingle.mp3", crystal: "/assets/crystal.glb" };
+function demo(name) {
+  const m = JSON.parse(inline(readFileSync(`demo/${name}.spark.json`, "utf8")));
+  m.assets ||= {};
+  for (const [k, v] of Object.entries(m.assets || {})) { const s = typeof v === "string" ? { src: v } : v; if (s.src?.startsWith("#")) s.src = files[s.src.slice(1)]; m.assets[k] = s; }
+  for (const k of Object.keys(files)) if (!m.assets[k] && JSON.stringify(m).includes(`"${k}"`)) m.assets[k] = files[k];
+  return m;
+}
+async function renderPage(page) {
+  await page.goto("/tests/e2e/pages/render.html");
+  await page.waitForFunction(() => window.SparkTest);
+}
+// Mean absolute difference (0–255) between two images, compared at the same size in the page.
+const imageDiff = (page, a, b) => page.evaluate(async ([a, b]) => {
+  const load = (src) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.src = src; });
+  const [A, B] = await Promise.all([load(a), load(b)]), w = 320, h = Math.round((A.height / A.width) * 320);
+  const px = (img) => { const c = Object.assign(document.createElement("canvas"), { width: w, height: h }), g = c.getContext("2d"); g.drawImage(img, 0, 0, w, h); return g.getImageData(0, 0, w, h).data; };
+  const p = px(A), q = px(B);
+  let d = 0;
+  for (let i = 0; i < p.length; i += 4) d += Math.abs(p[i] - q[i]) + Math.abs(p[i + 1] - q[i + 1]) + Math.abs(p[i + 2] - q[i + 2]);
+  return d / ((p.length / 4) * 3);
+}, [a, b]);
+
+test.describe("frame renderer", () => {
+  for (const [name, t] of [["main", 1.5], ["main", 5.5], ["room", 2], ["inline", 2], ["easing", 1.4]]) {
+    test(`renders ${name} @ ${t}s like the live player`, async ({ page }) => {
+      const w = watchErrors(page);
+      await renderPage(page);
+      const m = demo(name);
+      const rendered = await page.evaluate(([m, t]) => SparkTest.renderFrame(m, t), [m, t]);
+      await page.evaluate(([m, t]) => SparkTest.live(m, t), [m, t]);
+      const live = "data:image/png;base64," + (await page.locator("#live .spark-player").screenshot()).toString("base64");
+      expect(await imageDiff(page, rendered, live)).toBeLessThan(6); // text antialiasing and GIF/video sampling differ slightly
+      w.check();
+    });
+  }
+
+  test("is deterministic: the same frame twice is identical; different times differ", async ({ page }) => {
+    await renderPage(page);
+    const m = demo("main");
+    const [a, b, c] = await page.evaluate(async (m) => [await SparkTest.renderFrame(m, 5.5), await SparkTest.renderFrame(m, 5.5), await SparkTest.renderFrame(m, 1.5)], m);
+    expect(await imageDiff(page, a, b)).toBe(0);
+    expect(await imageDiff(page, a, c)).toBeGreaterThan(10);
+  });
+
+  test("renders at any size (e.g. 1080p from a 960×540 stage)", async ({ page }) => {
+    await renderPage(page);
+    const size = await page.evaluate(async (m) => {
+      const url = await SparkTest.renderFrame(m, 5.5, 1920);
+      const i = new Image();
+      await new Promise((ok) => ((i.onload = ok), (i.src = url)));
+      return [i.width, i.height];
+    }, demo("main"));
+    expect(size).toEqual([1920, 1080]);
+  });
+});
+
+test.describe("audio mix", () => {
+  test("silence outside a clip's play window; the fade multiplies the level", async ({ page }) => {
+    await renderPage(page);
+    const r = await page.evaluate(async () => {
+      const m = { spark: 1, duration: 4, assets: { a: { src: "/assets/jingle.mp3", volume: 0.5 } }, layers: [{ id: "a", asset: "a" }],
+        timeline: [{ at: 1, do: "play", target: "a", from: 0 }, { at: 1, do: "set", target: "a", to: { fade: 0 } }, { at: 1, do: "tween", target: "a", dur: 1, ease: "linear", to: { fade: 1 } }, { at: 3, do: "stop", target: "a" }] };
+      const host = document.getElementById("off");
+      const p = new SparkTest.Player(m, host, { offline: true });
+      const buf = await SparkTest.renderAudio(p, { duration: 4 });
+      const ch = buf.getChannelData(0), sr = buf.sampleRate, rms = (t0, t1) => { let s = 0, n = 0; for (let i = Math.floor(t0 * sr); i < t1 * sr; i++) (s += ch[i] * ch[i]), n++; return Math.sqrt(s / n); };
+      p.destroy();
+      return { before: rms(0.1, 0.9), fadeIn: rms(1.05, 1.4), full: rms(2.2, 2.9), after: rms(3.1, 3.9), length: buf.duration };
+    });
+    expect(r.length).toBeCloseTo(4, 2);
+    expect(r.before).toBe(0);
+    expect(r.after).toBe(0);
+    expect(r.full).toBeGreaterThan(0.01);
+    expect(r.fadeIn).toBeLessThan(r.full * 0.6);
+  });
+
+  test("nothing that makes sound: no audio at all", async ({ page }) => {
+    await renderPage(page);
+    expect(await page.evaluate(async () => {
+      const p = new SparkTest.Player({ spark: 1, layers: [{ id: "t", text: "x" }] }, document.getElementById("off"), { offline: true });
+      const r = await SparkTest.renderAudio(p);
+      p.destroy();
+      return r;
+    })).toBe(null);
+  });
+});
+
+test.describe("video export from the editor", () => {
+  // Red for the first second, blue for the second, with the jingle underneath.
+  async function colourProject(page) {
+    await openEditor(page);
+    await page.locator("spark-editor").locator("#media").setInputFiles("tests/fixtures/generated/media/jingle.mp3");
+    await expect.poll(() => ed(page, (p) => p.media.length)).toBe(1);
+    await ed(page, (p, s, a) => {
+      a.addClip(p.media[0].id, null, 0); // (adding a clip stretches the spark to fit; the length is set last)
+      const box = { x: 0, y: 0, w: 960, h: 540, text: " " };
+      const r = a.addClip(null, null, 0), b = a.addClip(null, null, 1);
+      s.update((d) => {
+        const cs = d.tracks.flatMap((t) => t.clips);
+        Object.assign(cs.find((c) => c.id === r.id), box, { dur: 1, style: { ...cs[0].style, background: "#ff0000" } });
+        Object.assign(cs.find((c) => c.id === b.id), box, { dur: 1, style: { ...cs[0].style, background: "#0000ff" } });
+        d.duration = 2;
+      });
+    });
+  }
+  async function exportVideo(page, format) {
+    await page.locator("spark-editor").getByText("Export").first().click();
+    await menuPick(page, "Video");
+    const dlg = page.locator("se-render");
+    await expect(dlg.locator("select").nth(3).locator("option").first()).toContainText(/MP4/);
+    await dlg.locator("select").nth(3).selectOption(format);
+    const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 120_000 }), dlg.getByText(/^\s*Render \d/).click()]);
+    await expect(dlg.locator(".done")).toBeVisible();
+    return dl;
+  }
+  // Decode the file in the page: duration, size, centre colour at 0.5 s and 1.5 s, and its sound.
+  const inspect = (page, bytes, mime) => page.evaluate(async ([bytes, mime]) => {
+    const blob = new Blob([new Uint8Array(bytes)], { type: mime }), v = document.createElement("video");
+    v.muted = true;
+    v.src = URL.createObjectURL(blob);
+    await new Promise((ok, no) => ((v.onloadeddata = ok), (v.onerror = () => no(new Error("can't decode")))));
+    const colour = async (t) => {
+      v.currentTime = t;
+      await new Promise((ok) => (v.onseeked = ok));
+      const c = Object.assign(document.createElement("canvas"), { width: 16, height: 16 }), g = c.getContext("2d");
+      g.drawImage(v, 0, 0, 16, 16);
+      return [...g.getImageData(8, 8, 1, 1).data.slice(0, 3)];
+    };
+    const out = { duration: v.duration, width: v.videoWidth, height: v.videoHeight, at05: await colour(0.5), at15: await colour(1.5) };
+    try {
+      const a = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(await blob.arrayBuffer());
+      const ch = a.getChannelData(0);
+      out.audio = { duration: a.duration, peak: ch.reduce((m, x) => Math.max(m, Math.abs(x)), 0) };
+    } catch { out.audio = null; }
+    return out;
+  }, [[...bytes], mime]);
+
+  for (const format of ["mp4", "webm"]) {
+    test(`${format.toUpperCase()}: right size, length, pictures at the right times, and sound`, async ({ page }) => {
+      test.setTimeout(150_000);
+      const w = watchErrors(page);
+      await colourProject(page);
+      const dl = await exportVideo(page, format);
+      expect(dl.suggestedFilename()).toBe(`untitled-spark.${format}`);
+      const info = await inspect(page, readFileSync(await dl.path()), `video/${format}`);
+      expect(info.width).toBe(960);
+      expect(info.height).toBe(540);
+      expect(info.duration).toBeGreaterThan(1.9);
+      expect(info.duration).toBeLessThan(2.15);
+      expect(info.at05[0]).toBeGreaterThan(180); // red
+      expect(info.at05[2]).toBeLessThan(80);
+      expect(info.at15[2]).toBeGreaterThan(180); // blue
+      expect(info.at15[0]).toBeLessThan(80);
+      expect(info.audio?.peak).toBeGreaterThan(0.05);
+      w.check();
+    });
+  }
+
+  test("Frames (zip): every frame as PNG, the sound as WAV, and the ffmpeg command", async ({ page }) => {
+    test.setTimeout(120_000);
+    await colourProject(page);
+    await page.locator("spark-editor").getByText("Export").first().click();
+    await menuPick(page, "Video");
+    const dlg = page.locator("se-render");
+    await dlg.locator("select").nth(1).selectOption("24");
+    const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 100_000 }), dlg.getByText("Frames (zip)").click()]);
+    const entries = await readZip(new Uint8Array(readFileSync(await dl.path())), (d) => new Uint8Array(inflateRawSync(d)));
+    const names = entries.map((e) => e.name);
+    expect(names.filter((n) => n.startsWith("frames/")).length).toBe(48);
+    expect(names).toEqual(expect.arrayContaining(["frames/00001.png", "frames/00048.png", "sound.wav", "README.txt"]));
+    expect(new TextDecoder().decode(entries.find((e) => e.name === "README.txt").data)).toMatch(/ffmpeg -framerate 24 -i frames\/%05d\.png -i sound\.wav/);
+    expect(new TextDecoder().decode(entries.find((e) => e.name === "sound.wav").data.slice(0, 4))).toBe("RIFF");
+  });
+
+  test("Cancel stops a render without downloading anything", async ({ page }) => {
+    await colourProject(page);
+    await ed(page, (p, s) => s.update((d) => (d.duration = 30)));
+    await page.locator("spark-editor").getByText("Export").first().click();
+    await menuPick(page, "Video");
+    const dlg = page.locator("se-render");
+    let downloaded = false;
+    page.on("download", () => (downloaded = true));
+    await dlg.getByText(/^\s*Render \d/).click();
+    await expect(dlg.locator(".stat").first()).toContainText(/frame [1-9]/, { timeout: 30_000 });
+    await dlg.getByText("Cancel").click();
+    await expect(page.locator("#foyer-toast-stack")).toContainText(/cancelled/);
+    await page.waitForTimeout(500);
+    expect(downloaded).toBe(false);
+  });
+});

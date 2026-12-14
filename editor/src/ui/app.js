@@ -16,6 +16,7 @@ import "./inspector.js";
 import "./transport.js";
 import "./timeline.js";
 import "./projects-dialog.js";
+import "./render-dialog.js";
 
 const typing = (e) => e.composedPath().some((n) => n.tagName === "INPUT" || n.tagName === "TEXTAREA" || n.tagName === "SELECT" || n.isContentEditable);
 const mod = navigator.platform?.startsWith("Mac") ? "⌘" : "Ctrl+";
@@ -152,6 +153,7 @@ class SparkEditor extends LitElement {
   exportMenu(e) {
     this.menu(e, [
       { heading: "Export" },
+      { label: "Video (MP4 / WebM)…", icon: "computer-desktop", action: () => this.renderRoot.querySelector("se-render").open() },
       { label: "Self-contained HTML page", icon: "globe-alt", action: () => act.exportHtml() },
       { label: "Spark manifest (.spark.json)", icon: "document-text", action: () => act.exportManifest() },
     ]);
@@ -195,6 +197,7 @@ class SparkEditor extends LitElement {
       <se-transport .editor=${this}></se-transport>
       <se-timeline style="height:${this._timelineH}px"></se-timeline>
       <se-projects></se-projects>
+      <se-render></se-render>
       ${this._dropping ? html`<div class="drop">Drop images, GIFs, video, audio, GLB models or a zip of them to import, or a .spark project to open it</div>` : ""}
     `;
   }

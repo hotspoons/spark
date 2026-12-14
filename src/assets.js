@@ -97,7 +97,7 @@ function animateGIF(a, src) {
       Object.assign(a.gif, g, { frame: -1 });
       a.seek(a.gif.pending || 0);
     })
-    .catch((e) => console.warn("spark: GIF stays still:", e.message));
+    .catch((e) => ((a.gif.failed = true), console.warn("spark: GIF stays still:", e.message)));
   a.seek = (ms) => {
     const g = a.gif;
     if (!g.frames) return void (g.pending = ms);

@@ -45,7 +45,27 @@ self-contained file). Use the library straight from Pages with
 - **Saving:** undo/redo, autosave to the browser, a project list, and **`.spark` project files**: one zip
   holding `project.json` and the media, which opens with Project > Open project file (or by dropping it on the
   editor). Older `.spark-project.json` files still open.
-- **Export:** a self-contained HTML page or a `.spark.json` manifest.
+- **Export:** a self-contained HTML page, a `.spark.json` manifest, or a **video** (see below).
+
+### Video export
+
+Export → **Video (MP4 / WebM)** renders the spark frame by frame at exact times, so playback hiccups can't
+reach the file, and the render can run faster or slower than real time.
+
+- **Pictures:** each frame is drawn onto a canvas by `src/render.js`, which mirrors the player's layout
+  exactly: text, images, GIFs and video at the right frame, the 3-D scene, fades and fade colours, and
+  world-space layers with true perspective through a WebGL quad.
+- **Sound:** mixed offline (`OfflineAudioContext`) with every clip's play window, in-point, loop, level and
+  fade.
+- **Encoding:** done by the browser's WebCodecs encoders, with H.264, HEVC, AV1 or VP9 video and AAC or Opus
+  audio, whichever the browser offers. [Mediabunny](https://mediabunny.dev) packages it as MP4 or WebM.
+- **Options:** resolution (stage size, half, 720p, 1080p, 1440p, double), 24–60 fps, four quality levels, and
+  sound on or off, with a progress bar, time left and Cancel.
+- **No encoders?** "Frames (zip)" exports every frame as PNG plus the sound as WAV, with the ffmpeg command
+  to join them.
+
+Chrome and Edge have every encoder. Safari and recent Firefox can encode video, but their audio encoding is
+patchier, and the dialog only offers what the browser can actually do.
 
 The editor is one self-contained HTML file (`dist/editor/index.html`, built from `editor/`). Lit, the Spark
 runtime, fonts and sample media are all inlined, so it can be deployed or opened from disk anywhere. Where
@@ -180,7 +200,8 @@ drift more than 0.3 s from the clock.
 npm test            # build, then unit tests and browser tests
 npm run test:unit   # node --test: timeline, geometry, GIF/GLB readers, zip, spark loading, compiler, project
                     # model, validator, the skill's CLI (no browser needed)
-npm run test:e2e    # Playwright (Chromium): the player (every embed form, timeline, media sync, GIF clock, 3-D,
+npm run test:e2e    # Playwright (Chromium): rendering/export (frames match the live player, audio mix, MP4/WebM
+                    # decode back right), the player (every embed form, timeline, media sync, GIF clock, 3-D,
                     # controls, full screen, Explore, world space) and the editor (library, paste, zip import,
                     # drag-and-drop, moves/snapping, trims, split/undo, links, keyframes, fades, gain, 3-D
                     # objects, context menus, save/open, export, projects, settings)
