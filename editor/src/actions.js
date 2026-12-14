@@ -5,7 +5,7 @@ import * as media from "./media.js";
 import { compile } from "./compile.js";
 import { toast } from "./foyer/toast.js";
 import { confirmChoice } from "./ui/dialogs.js";
-import { newProject, newTrack, newClip, newObject, uid, index, end, maxDur, valuesAt, keyPropsFor, objStart, objDur, FADE_SHAPES, OBJECT_KEYS, CAMERA_KEYS } from "./project.js";
+import { newProject, newTrack, newClip, newObject, uid, index, end, maxDur, valuesAt, keyPropsFor, objStart, objDur, FADE_SHAPES, OBJECT_KEYS, CAMERA_KEYS, HOME_SHOT } from "./project.js";
 import SPARK_JS from "./spark-runtime.gen.js";
 import { readZip, writeZip, isZip, inflateRawBrowser } from "../../src/zip.js";
 
@@ -174,6 +174,7 @@ export function addObject(mesh, name, start) {
 export function deleteSelection() {
   const s = store.selection;
   if (!s) return;
+  if (s.kind === "camera" && p().scene.camera.keys[s.key]?.fixed) return toast("The camera's start and end keyframes always stay. Change their values, or reset them to the regular shot.", { tone: "warn" });
   store.update((pr) => {
     if (s.kind === "clip" && s.key != null) {
       const c = index(pr).clips.get(s.id);
@@ -244,6 +245,65 @@ export function duplicateSelection() {
   store.select({ kind: "clip", id: c.id });
 }
 
+// ---------- copy and paste: a clip or 3-D object with all its settings (fades and their shapes, fade colour,
+// level, mute, loop, in-point, layout, keyframes). Pasting works in any open project: the media it uses comes
+// along (the same stored file).
+let clipboard = null; // { kind: "clip", item, trackId, trackType, media: [meta] } | { kind: "object", item, media }
+const clone = (x) => JSON.parse(JSON.stringify(x));
+export const copied = () => clipboard && { kind: clipboard.kind, name: clipboard.name };
+
+export function copySelection({ cut = false } = {}) {
+  const s = store.selection, pr = p();
+  if (s?.kind === "clip" && index(pr).clips.has(s.id)) {
+    const { clips, trackOf } = index(pr), c = clips.get(s.id), t = trackOf.get(s.id), m = c.media && mediaById(c.media);
+    clipboard = { kind: "clip", item: clone(c), trackId: t.id, trackType: t.type, media: m ? [clone(m)] : [], name: c.kind === "text" ? `“${c.text.slice(0, 24)}”` : m?.name || "clip" };
+  } else if (s?.kind === "object" && pr.scene.objects.some((o) => o.id === s.id)) {
+    const o = pr.scene.objects.find((x) => x.id === s.id);
+    clipboard = { kind: "object", item: clone(o), media: [o.mesh, o.map].map(mediaById).filter(Boolean).map(clone), name: o.name };
+  } else return toast("Select a clip or 3-D object to copy it", { tone: "warn" });
+  if (cut) {
+    store.select({ kind: s.kind, id: s.id }); // (the whole thing, not a selected keyframe)
+    deleteSelection();
+  }
+  toast(`${cut ? "Cut" : "Copied"} ${clipboard.name}: ${navigator.platform?.startsWith("Mac") ? "⌘" : "Ctrl+"}V pastes it at the playhead`);
+  return true;
+}
+
+// Paste at `at` (the playhead by default). A clip goes on `trackId` if given, else the selected track (or the
+// selected clip's track) when it's the right kind and has room, else the track it came from, else the first
+// track with room, else a new track.
+export async function paste(at = store.time, trackId = null) {
+  if (!clipboard) return toast("Nothing copied yet: select a clip or 3-D object and copy it first", { tone: "warn" });
+  const cb = clipboard, t0 = Math.max(0, +at.toFixed(3));
+  await media.ensureUrls(cb.media);
+  let made;
+  store.update((pr) => {
+    for (const m of cb.media) if (!pr.media.some((x) => x.id === m.id)) pr.media.push(clone(m));
+    if (cb.kind === "object") {
+      made = { ...clone(cb.item), id: uid("o"), start: t0 };
+      pr.scene.objects.push(made);
+      pr.duration = Math.max(pr.duration, Math.ceil(t0 + (made.dur ?? 0)));
+      return;
+    }
+    made = { ...clone(cb.item), id: uid(), start: t0 };
+    const sel = store.selection, { trackOf } = index(pr);
+    const fits = (x) => x && x.type === cb.trackType;
+    const room = (x) => fits(x) && !x.clips.some((o) => o.start < end(made) - 1e-3 && end(o) > made.start + 1e-3);
+    const byId = (id) => pr.tracks.find((x) => x.id === id);
+    const picked = trackId ? byId(trackId) : sel?.kind === "track" ? byId(sel.id) : sel?.kind === "clip" ? trackOf.get(sel.id) : null;
+    let t = trackId && fits(picked) ? picked : [picked, byId(cb.trackId)].find(room) || pr.tracks.find(room);
+    if (!t) {
+      const n = pr.tracks.filter((x) => x.type === cb.trackType).length + 1;
+      t = newTrack(cb.trackType, `${cb.trackType === "audio" ? "Audio" : "Video"} ${n}`);
+      cb.trackType === "audio" ? pr.tracks.push(t) : pr.tracks.unshift(t);
+    }
+    t.clips.push(made);
+    pr.duration = Math.max(pr.duration, Math.ceil(end(made)));
+  });
+  store.select({ kind: cb.kind, id: made.id });
+  return made;
+}
+
 // ---------- links (transitions)
 export function link(fromId, toId) {
   if (fromId === toId) return;
@@ -271,20 +331,38 @@ export function addKeyframe() {
   const ent = s.kind === "clip" ? clips.get(s.id) : s.kind === "object" ? pr.scene.objects.find((o) => o.id === s.id) : pr.scene.camera;
   const props = propsFor(s.kind, trackOf.get(s.id), s.kind === "clip" ? ent : null);
   // Clip and object keyframes count from their start; the camera's from the start of the spark.
-  const from = s.kind === "clip" ? ent.start : s.kind === "object" ? objStart(ent) : 0, span = s.kind === "clip" ? ent.dur : s.kind === "object" ? objDur(ent, pr) : Infinity;
+  const from = s.kind === "clip" ? ent.start : s.kind === "object" ? objStart(ent) : 0, span = s.kind === "clip" ? ent.dur : s.kind === "object" ? objDur(ent, pr) : pr.duration;
   const t = +(T - from).toFixed(3);
   if (t < 0 || t > span) return toast(`Move the playhead inside the ${s.kind === "clip" ? "clip" : "object's time span"} to key it`, { tone: "warn" });
   const vals = valuesAt(ent, ent.keys, t, props);
-  let at = ent.keys.findIndex((k) => Math.abs(k.t - t) < 1 / 60);
+  let at = ent.keys.findIndex((k) => Math.abs(k.t - t) < 1 / 60); // (at the camera's start or end, that fixed key)
   store.update((d) => {
     const e = s.kind === "clip" ? index(d).clips.get(s.id) : s.kind === "object" ? d.scene.objects.find((o) => o.id === s.id) : d.scene.camera;
     const key = { t, ease: "inOut", ...JSON.parse(JSON.stringify(vals)) };
-    if (at >= 0) e.keys[at] = { ...e.keys[at], ...key };
+    if (at >= 0) e.keys[at] = { ...e.keys[at], ...key, t: e.keys[at].fixed ? e.keys[at].t : t };
     else e.keys.push(key);
     e.keys.sort((a, b) => a.t - b.t);
     at = e.keys.findIndex((k) => k.t === t);
   });
   store.select({ ...s, key: at });
+}
+
+// The camera's moves: back to just its fixed start and end keyframes, and a keyframe back to the regular shot.
+export function clearCameraMoves() {
+  store.update((pr) => (pr.scene.camera.keys = pr.scene.camera.keys.filter((k) => k.fixed)));
+  store.select({ kind: "camera", id: "camera" });
+}
+export function resetCameraKey(i) {
+  store.update((pr) => Object.assign(pr.scene.camera.keys[i], JSON.parse(JSON.stringify(HOME_SHOT))));
+}
+
+// ---------- the segment: mark its start or finish at the playhead (the other end stays, or defaults to the
+// spark's start / end).
+export function markSegment(which) {
+  const r = store.range || { start: 0, end: p().duration }, t = store.time;
+  if (which === "start") store.setRange({ ...r, start: t, end: r.end > t ? r.end : p().duration });
+  else store.setRange({ ...r, end: t, start: r.start < t ? r.start : 0 });
+  if (!store.range) toast("A segment needs some length: move the playhead first", { tone: "warn" });
 }
 
 // ---------- nudging and timing
@@ -300,7 +378,7 @@ export function nudge(dir, big) {
 
 export function fitDuration() {
   const pr = p();
-  const last = Math.max(1, ...pr.tracks.flatMap((t) => t.clips.map(end)), ...pr.scene.objects.filter((o) => o.dur != null).map((o) => objStart(o) + o.dur), ...pr.scene.camera.keys.map((k) => k.t));
+  const last = Math.max(1, ...pr.tracks.flatMap((t) => t.clips.map(end)), ...pr.scene.objects.filter((o) => o.dur != null).map((o) => objStart(o) + o.dur), ...pr.scene.camera.keys.filter((k) => !k.fixed).map((k) => k.t + 0.1)); // (camera moves end before its fixed end key)
   store.update((d) => (d.duration = +last.toFixed(2)));
 }
 

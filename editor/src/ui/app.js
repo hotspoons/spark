@@ -124,9 +124,22 @@ class SparkEditor extends LitElement {
     if (cmd && c === "KeyZ") return run(() => (e.shiftKey ? store.redo() : store.undo()));
     if (cmd && c === "KeyY") return run(() => store.redo());
     if (cmd && c === "KeyD") return run(act.duplicateSelection);
+    // Copy, cut and paste clips and 3-D objects. (While the library is armed, paste imports from the system
+    // clipboard instead; with text selected on the page, copy is left to the browser.)
+    if (cmd && (c === "KeyC" || c === "KeyX") && !e.shiftKey) {
+      if (!["clip", "object"].includes(store.selection?.kind) || String(window.getSelection?.() || "")) return;
+      return run(() => act.copySelection({ cut: c === "KeyX" }));
+    }
+    if (cmd && c === "KeyV" && !e.shiftKey) {
+      if (this.renderRoot.querySelector("se-palette")?.armed || !act.copied()) return;
+      return run(() => act.paste());
+    }
     if (cmd && c === "KeyS") return run(() => act.saveProjectFile());
     if (cmd || e.altKey) return;
-    if (c === "Space") return run(() => this.preview.toggle());
+    if (c === "Space") return run(() => this.preview.toggle({ segment: e.shiftKey && !!store.range }));
+    // Segment start / finish at the playhead (I and O, as in video editors), L loops it.
+    if (c === "KeyI" || c === "KeyO") return run(() => act.markSegment(c === "KeyI" ? "start" : "end"));
+    if (c === "KeyL" && store.range) return run(() => store.setRange({ ...store.range, loop: !store.range.loop }));
     if (c === "Delete" || c === "Backspace") return run(act.deleteSelection);
     if (c === "KeyS") return run(act.splitAtPlayhead);
     if (c === "KeyK") return run(act.addKeyframe);
@@ -177,6 +190,10 @@ class SparkEditor extends LitElement {
       { heading: "Export" },
       { label: "Video (MP4 / WebM)…", icon: "computer-desktop", action: () => this.renderRoot.querySelector("se-render").open() },
       { label: "Sound only (WAV)…", icon: "musical-note", action: () => this.renderRoot.querySelector("se-render").open("sound") },
+      { heading: "To the shared media library" },
+      { label: "Video to the shared library…", icon: "circle-stack", action: () => this.renderRoot.querySelector("se-render").open("video", { library: true }) },
+      { label: "Sound to the shared library…", icon: "circle-stack", action: () => this.renderRoot.querySelector("se-render").open("sound", { library: true }) },
+      { heading: "Files" },
       { label: "Share link…", icon: "paper-airplane", action: () => this.renderRoot.querySelector("se-share").open() },
       { label: "Self-contained HTML page", icon: "globe-alt", action: () => act.exportHtml() },
       { label: "Spark bundle (.zip: manifest + media)", icon: "arrow-down-tray", action: () => act.exportBundle() },

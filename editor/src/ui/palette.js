@@ -42,7 +42,7 @@ async function fromText(text) {
 const time = (s) => (s >= 60 ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : `${s.toFixed(1)}s`);
 
 class Palette extends LitElement {
-  static properties = { _busy: { state: true }, armed: { type: Boolean, reflect: true } };
+  static properties = { _busy: { state: true }, _shareDrop: { state: true }, armed: { type: Boolean, reflect: true } };
   static styles = [
     base,
     css`
@@ -82,6 +82,9 @@ class Palette extends LitElement {
       .section { display: flex; flex-direction: column; gap: 8px; }
       .label { font-size: 10px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--color-text-muted); display: flex; align-items: center; }
       .label .grow { flex: 1; }
+      .section.shared { border-radius: var(--radius-md); transition: box-shadow .12s, background .12s; }
+      .section.shared.drop { box-shadow: 0 0 0 2px var(--color-accent); background: color-mix(in oklab, var(--color-accent) 12%, transparent); }
+      .drop-hint { display: flex; align-items: center; gap: 6px; justify-content: center; padding: 10px; border: 1px dashed var(--color-accent); border-radius: var(--radius-md); font-size: 11px; color: var(--color-accent-3); pointer-events: none; }
       .hint { font-size: 11px; color: var(--color-text-muted); line-height: 1.4; }
     `,
   ];
@@ -140,6 +143,22 @@ class Palette extends LitElement {
       this.armed = true;
       toast(`Your browser didn't let the button read the clipboard. Press ${navigator.platform?.startsWith("Mac") ? "⌘" : "Ctrl"}+V now instead.`, { tone: "warn", ttl: 5000 });
     }
+  }
+
+  // Project media dragged onto the shared library section joins it (if it isn't there already).
+  shareOver(e) {
+    const id = window.__sparkDrag?.media;
+    if (!id || !store.project.media.some((m) => m.id === id) || store.shared.some((m) => m.id === id)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    this._shareDrop = true;
+  }
+  shareDrop(e) {
+    const id = window.__sparkDrag?.media;
+    this._shareDrop = false;
+    if (!id || store.shared.some((m) => m.id === id) || !store.project.media.some((m) => m.id === id)) return;
+    e.preventDefault();
+    act.promote(id);
   }
 
   drag(e, payload) {
@@ -245,11 +264,12 @@ class Palette extends LitElement {
               </div>`}
           ${media.length ? html`<button class="btn ghost" style="align-self:flex-start;font-size:11px" ?disabled=${this._busy} @click=${this.samples}>${icon("sparkles", 12)} Add sample media</button>` : ""}
         </div>
-        <div class="section shared">
+        <div class="section shared ${this._shareDrop ? "drop" : ""}" @dragover=${this.shareOver} @dragleave=${(e) => !e.currentTarget.contains(e.relatedTarget) && (this._shareDrop = false)} @drop=${this.shareDrop}>
           <div class="label">${icon("circle-stack", 12)}&nbsp;Shared library <span class="grow"></span><span style="text-transform:none;letter-spacing:0;font-weight:400">every project</span></div>
           ${shared.length
             ? html`<div class="grid">${shared.map((m) => this.item(m, true))}</div>`
-            : html`<div class="hint">Media you share is available in every project. Right-click media (or a clip) and choose “Add to the shared library”, or send a video render here.</div>`}
+            : html`<div class="hint">Media you share is available in every project. Drag project media here, right-click media (or a clip) and choose “Add to the shared library”, or send a render here (Export → … to the shared library).</div>`}
+          ${this._shareDrop ? html`<div class="drop-hint">${icon("circle-stack", 14)} Drop to share it with every project</div>` : ""}
         </div>
         <div class="section">
           <div class="label">Text & 3-D shapes</div>

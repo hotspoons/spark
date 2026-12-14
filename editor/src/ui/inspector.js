@@ -105,25 +105,29 @@ class Inspector extends LitElement {
       <h4>◆ Keyframes <span class="grow"></span><button class="btn" style="height:24px" @click=${act.addKeyframe}>${icon("plus", 12)} At playhead</button></h4>
       ${ent.keys.length ? html`<div class="keys">${ent.keys.map((k, i) => html`
         <div class="key ${s.key === i ? "sel" : ""}" @click=${() => (store.select({ ...sel, key: i }), store.seek(offset + k.t))}>
-          <span class="d"></span><span class="mono">${(offset + k.t).toFixed(2)}s</span>
+          <span class="d" style=${k.fixed ? "transform:none;border-radius:2px" : ""}></span><span class="mono">${(offset + k.t).toFixed(2)}s${k.fixed ? html` <span class="muted" style="font-family:var(--font-sans)">${k.fixed}</span>` : ""}</span>
           <select title="Easing into this keyframe" @click=${(e) => e.stopPropagation()} @change=${(e) => this.set((p) => (getEnt(p).keys[i].ease = e.target.value))}>
             ${EASES.map((x) => html`<option ?selected=${(k.ease || "inOut") === x}>${x}</option>`)}</select>
-          <button class="btn icon ghost danger" style="width:22px;height:22px" title="Delete keyframe" @click=${(e) => (e.stopPropagation(), this.set((p) => getEnt(p).keys.splice(i, 1)), store.select(sel))}>${icon("x-mark", 12)}</button>
+          ${k.fixed
+            ? html`<button class="btn icon ghost" style="width:22px;height:22px" title="Reset to the regular shot (the ${k.fixed} keyframe always stays)" @click=${(e) => (e.stopPropagation(), act.resetCameraKey(i))}>${icon("arrow-path", 12)}</button>`
+            : html`<button class="btn icon ghost danger" style="width:22px;height:22px" title="Delete keyframe" @click=${(e) => (e.stopPropagation(), this.set((p) => getEnt(p).keys.splice(i, 1)), store.select(sel))}>${icon("x-mark", 12)}</button>`}
         </div>`)}</div>`
       : html`<div class="hint">Move the playhead, press <b>K</b> (or the button) to key the current values, then change them. The spark tweens between keyframes.</div>`}
     </section>`;
   }
 
-  banner(ent, offset) {
-    const s = store.selection;
-    if (s.key == null || !ent.keys[s.key]) return "";
-    return html`<div class="banner">◆ <span class="grow">Editing the keyframe at <b>${(offset + ent.keys[s.key].t).toFixed(2)}s</b></span>
+  banner(ent, offset, keyIndex = store.selection.key) {
+    const s = store.selection, k = keyIndex != null ? ent.keys[keyIndex] : null;
+    if (!k) return "";
+    if (k.fixed) return html`<div class="banner">■ <span class="grow">Editing the camera's <b>${k.fixed}</b> shot (${(offset + k.t).toFixed(2)}s, fixed)</span>
+      ${k.fixed === "start" && s.key == null ? "" : html`<button class="btn" style="height:22px" @click=${() => store.select({ kind: s.kind, id: s.id })}>Done</button>`}</div>`;
+    return html`<div class="banner">◆ <span class="grow">Editing the keyframe at <b>${(offset + k.t).toFixed(2)}s</b></span>
       <button class="btn" style="height:22px" @click=${() => store.select({ kind: s.kind, id: s.id })}>Done</button></div>`;
   }
 
-  // Values to show and a writer that targets the selected keyframe or the base values.
-  target(ent, props, getEnt) {
-    const s = store.selection, key = s.key != null ? ent.keys[s.key] : null;
+  // Values to show and a writer that targets the selected keyframe (or `keyIndex`) or else the base values.
+  target(ent, props, getEnt, keyIndex = store.selection.key) {
+    const s = { ...store.selection, key: keyIndex }, key = s.key != null ? ent.keys[s.key] : null;
     const v = key ? valuesAt(ent, ent.keys, key.t, props) : ent;
     const w = (fn) => (p, val) => { const e = getEnt(p), t = key ? e.keys[s.key] : e; fn(t, val, e); };
     return { v, w };
@@ -305,16 +309,18 @@ class Inspector extends LitElement {
 
   camera() {
     const cam = store.project.scene.camera, g = (p) => p.scene.camera, sel = { kind: "camera", id: "camera" };
-    const { v, w } = this.target(cam, CAMERA_KEYS, g);
+    // With no keyframe picked, the fields edit the start shot (the camera's base values are its start keyframe).
+    const ki = store.selection.key ?? 0;
+    const { v, w } = this.target(cam, CAMERA_KEYS, g, ki);
     const vw = (k) => (p, i, val) => w((t) => ((t[k] = [...(t[k] || v[k])]), (t[k][i] = val)))(p);
     return html`
       <div class="title">${icon("computer-desktop", 18)}<div class="t"><div class="n">Camera</div><div class="k">3-D scene</div></div></div>
-      ${this.banner(cam, 0)}
+      ${this.banner(cam, 0, ki)}
       <section>
         ${this.vec("Position", v.position, vw("position"), { step: 0.05, precision: 2 })}
         ${this.vec("Looks at", v.target, vw("target"), { step: 0.05, precision: 2 })}
         ${this.num("Field of view", v.fov, w((t, val) => (t.fov = Math.max(10, Math.min(120, val)))), { step: 1, unit: "°", min: 10, max: 120 })}
-        <div class="hint">Key the camera at different times to fly it through the scene. Turn on “Explore” in the project settings to let viewers walk around too.</div>
+        <div class="hint">The camera always has a start and an end keyframe (the squares), on the regular shot until you change them. Key it in between to fly it through the scene. Turn on “Explore” in the project settings to let viewers walk around too.</div>
       </section>
       ${this.keys(cam, sel, 0, g)}`;
   }

@@ -238,7 +238,7 @@ test.describe("3-D objects and the camera", () => {
     expect((await ed(page, (p, s, a, id) => p.scene.objects.find((x) => x.id === id).fadeIn, o))).toBeCloseTo(0.5, 1);
     await ed(page, (p, s) => s.seek(2));
     await page.locator("se-timeline .span.cam").dblclick();
-    expect(await ed(page, (p) => p.scene.camera.keys.length)).toBe(1);
+    expect(await ed(page, (p) => p.scene.camera.keys.map((k) => k.fixed || "move"))).toEqual(["start", "move", "end"]);
   });
 });
 
@@ -294,7 +294,7 @@ test.describe("context menus", () => {
     expect(await menuItems(page)).toEqual(expect.arrayContaining(["Start at playhead", "End at playhead", "Span the whole spark", "Fade to white"]));
     await page.keyboard.press("Escape");
     await page.locator("se-timeline .span.cam").click({ button: "right" });
-    expect(await menuItems(page)).toEqual(expect.arrayContaining(["Add keyframe at playhead", "Clear camera keyframes"]));
+    expect(await menuItems(page)).toEqual(expect.arrayContaining(["Add keyframe at playhead", "Clear the camera moves (keep start and end)", "Reset the end to the regular shot"]));
     await page.keyboard.press("Escape");
     await page.locator("se-timeline .badge").click({ button: "right" });
     expect(await menuItems(page)).toEqual(expect.arrayContaining(["Crossfade  ✓", "Slide", "Remove transition"]));
@@ -375,5 +375,214 @@ test.describe("navigation", () => {
     expect(await ed(page, (p, s) => s.time)).toBe(12);
     await physicalKey(page, "Home", "Home");
     expect(await ed(page, (p, s) => s.time)).toBe(0);
+  });
+});
+
+test.describe("the camera's fixed start and end keyframes", () => {
+  const keys = (page) => ed(page, (p) => p.scene.camera.keys.map((k) => ({ t: k.t, fixed: k.fixed || null, position: k.position, fov: k.fov })));
+  const regular = { position: [0, 0.3, 4], fov: 50 };
+
+  test("always there, on the regular shot, pinned to 0 and to the end (which follows the length)", async ({ page }) => {
+    await setup(page); // (length 12)
+    await ed(page, (p, s, a) => a.addObject("box"));
+    expect(await keys(page)).toEqual([{ t: 0, fixed: "start", ...regular }, { t: 12, fixed: "end", ...regular }]);
+    await expect(page.locator("se-timeline .kf.fixed")).toHaveCount(2);
+    await ed(page, (p, s) => s.update((d) => (d.duration = 8)));
+    expect((await keys(page)).map((k) => k.t)).toEqual([0, 8]);
+    await ed(page, (p, s) => s.update((d) => (d.duration = 20)));
+    await ed(page, (p, s, a) => a.fitDuration()); // (to the box's end at 12 s: the end key doesn't count, or it could never shrink)
+    expect(await ed(page, (p) => [p.duration, p.scene.camera.keys.at(-1).t])).toEqual([12, 12]);
+  });
+
+  test("they can't be dragged or deleted, only re-shot; moves in between stay inside them", async ({ page }) => {
+    const { z } = await setup(page);
+    await ed(page, (p, s, a) => a.addObject("box"));
+    const endKey = await box(page.locator("se-timeline .kf.fixed.end"));
+    await drag(page, endKey.x + endKey.width / 2, endKey.y + endKey.height / 2, -3 * z);
+    expect((await keys(page)).at(-1).t).toBe(12);
+    expect(await ed(page, (p, s) => s.selection)).toMatchObject({ kind: "camera", key: 1 });
+    await ed(page, (p, s, a) => a.deleteSelection());
+    await expect(page.locator("#foyer-toast-stack")).toContainText(/start and end keyframes always stay/);
+    expect(await ed(page, (p) => p.scene.camera.keys.length)).toBe(2);
+    // Keying at the end re-shoots the fixed end key rather than adding one.
+    await ed(page, (p, s, a) => { s.update((d) => (d.scene.camera.keys[1].fov = 30)); s.seek(12); s.select({ kind: "camera", id: "camera" }); a.addKeyframe(); });
+    expect(await keys(page)).toEqual([{ t: 0, fixed: "start", ...regular }, { t: 12, fixed: "end", position: regular.position, fov: 30 }]);
+    // A move in between can't be dragged past the end.
+    await ed(page, (p, s, a) => { s.seek(6); a.addKeyframe(); });
+    const mid = await box(page.locator("se-timeline .kf.row:not(.fixed)"));
+    await drag(page, mid.x + mid.width / 2, mid.y + mid.height / 2, 9 * z, 0, { alt: true });
+    const ks = await keys(page);
+    expect(ks.map((k) => k.fixed)).toEqual(["start", null, "end"]);
+    expect(ks[1].t).toBeLessThan(12);
+    await page.locator("se-timeline .span.cam").click({ button: "right" });
+    await menuPick(page, "Reset the end to the regular shot");
+    expect((await keys(page)).at(-1)).toEqual({ t: 12, fixed: "end", ...regular });
+  });
+
+  test("with the camera selected, the inspector edits the start shot, which the spark starts on", async ({ page }) => {
+    await setup(page);
+    await ed(page, (p, s, a) => a.addObject("box"));
+    await page.locator("se-timeline .row .head").filter({ hasText: "Camera" }).click();
+    await expect(page.locator("se-inspector .banner")).toContainText("Editing the camera's start shot");
+    await expect(page.locator("se-inspector .key")).toHaveCount(2);
+    await expect(page.locator("se-inspector .key button[title^='Delete']")).toHaveCount(0);
+    await ed(page, (p, s) => s.update((d) => (d.scene.camera.keys[0].fov = 35)));
+    expect(await ed(page, (p) => [p.scene.camera.keys[0].fov, p.scene.camera.fov, p.scene.camera.keys[1].fov])).toEqual([35, 35, 50]);
+    await expect.poll(() => page.evaluate(() => document.querySelector("spark-editor").shadowRoot.querySelector("se-preview").player?.m.layers.find((l) => l.scene)?.scene.camera.fov)).toBe(35);
+  });
+
+  test("older projects get start and end keys that keep their camera moves as they were", async ({ page }) => {
+    await openEditor(page);
+    const keysOut = await ed(page, (p, s) => {
+      const q = JSON.parse(JSON.stringify(p));
+      q.id = "old1"; q.duration = 6;
+      q.scene.camera = { position: [1, 2, 3], target: [0, 0, 0], fov: 40, keys: [{ t: 2, ease: "out", position: [5, 5, 5] }] };
+      s.openTab(q);
+      return s.project.scene.camera.keys.map((k) => [k.t, k.fixed || null, k.position]);
+    });
+    expect(keysOut).toEqual([[0, "start", [1, 2, 3]], [2, null, [5, 5, 5]], [6, "end", [5, 5, 5]]]);
+  });
+});
+
+test.describe("copy and paste", () => {
+  test("Ctrl/⌘+C then Ctrl/⌘+V pastes a clip at the playhead with its fades, level, loop and in-point", async ({ page }) => {
+    const { c } = await setup(page);
+    await ed(page, (p, s, a, id) => {
+      s.update((d) => Object.assign(d.tracks.flatMap((t) => t.clips).find((x) => x.id === id), { fadeIn: 1, fadeOut: 0.5, fadeOutShape: "smooth", volume: 0.6, loop: true, in: 0.25, dur: 3 }));
+      s.select({ kind: "clip", id });
+    }, c.aud);
+    await page.keyboard.press("ControlOrMeta+KeyC");
+    await expect(page.locator("#foyer-toast-stack")).toContainText(/Copied jingle/);
+    await ed(page, (p, s) => s.seek(7));
+    await page.keyboard.press("ControlOrMeta+KeyV");
+    const pasted = await ed(page, (p, s) => s.selection.id);
+    expect(pasted).not.toBe(c.aud);
+    const { id: _a, start: sa, ...a } = await clip(page, c.aud), { id: _b, start: sb, ...b } = await clip(page, pasted);
+    expect(sb).toBe(7);
+    expect(b).toEqual(a); // same track (it had room there), same settings
+    // Where that track has no room, it goes on the next free track of the right kind.
+    await ed(page, (p, s) => (s.seek(1), s.select(null)));
+    await page.keyboard.press("ControlOrMeta+KeyV");
+    expect((await clip(page, await ed(page, (p, s) => s.selection.id))).track).toBe("Audio 2");
+  });
+
+  test("cut removes the clip; the lane menu pastes onto that track at that time", async ({ page }) => {
+    const { c } = await setup(page);
+    await ed(page, (p, s, a) => a.addTrack("visual")); // Video 2
+    await ed(page, (p, s, a, id) => s.select({ kind: "clip", id }), c.img);
+    await page.keyboard.press("ControlOrMeta+KeyX");
+    expect(await clip(page, c.img)).toBeUndefined();
+    await laneOf(page, "Video 2").click({ button: "right", position: { x: 2 * (await zoom(page)) + 1, y: 20 } });
+    await menuPick(page, "Paste poster.png here");
+    const p2 = await clip(page, await ed(page, (p, s) => s.selection.id));
+    expect([p2.track, p2.dur]).toEqual(["Video 2", 4]);
+    expect(p2.start).toBeCloseTo(2, 1);
+  });
+
+  test("a copied clip pastes into another project tab, bringing its media along", async ({ page }) => {
+    const { c } = await setup(page);
+    await ed(page, (p, s, a, id) => { s.update((d) => (d.tracks.flatMap((t) => t.clips).find((x) => x.id === id).fadeColor = "#ffffff")); s.select({ kind: "clip", id }); a.copySelection(); }, c.vid);
+    await ed(page, (p, s, a) => a.newProjectAction());
+    await expect.poll(() => ed(page, (p) => p.media.length)).toBe(0);
+    await page.keyboard.press("ControlOrMeta+KeyV");
+    await expect.poll(() => ed(page, (p) => [p.media.map((m) => m.name), p.tracks.flatMap((t) => t.clips).map((x) => [x.start, x.fadeColor])])).toEqual([["clip.mp4"], [[0, "#ffffff"]]]);
+    await expect.poll(() => page.evaluate(() => Object.values(document.querySelector("spark-editor").shadowRoot.querySelector("se-preview").player.assets)[0]?.src.slice(0, 5))).toBe("blob:");
+  });
+
+  test("3-D objects copy and paste too, starting at the playhead with their keys and fades", async ({ page }) => {
+    await setup(page);
+    await ed(page, (p, s, a) => {
+      const o = a.addObject("sphere", "Ball", 0);
+      s.update((d) => Object.assign(d.scene.objects.find((x) => x.id === o.id), { dur: 3, fadeIn: 0.5, color: "#ff0000", keys: [{ t: 1, ease: "out", position: [1, 1, 0] }] }));
+    });
+    await page.locator("se-timeline .span.obj").click({ button: "right" });
+    await menuPick(page, "Copy");
+    await ed(page, (p, s) => s.seek(5));
+    await page.locator("se-timeline .head.scene").click({ button: "right" });
+    await menuPick(page, "Paste Ball at the playhead");
+    const objs = await ed(page, (p) => p.scene.objects.map(({ id, start, ...rest }) => ({ start, ...rest })));
+    expect(objs).toHaveLength(2);
+    expect(objs[1]).toEqual({ ...objs[0], start: 5 });
+  });
+});
+
+test.describe("segment (start and finish markers)", () => {
+  const range = (page) => ed(page, (p, s) => s.range);
+  const ticks = (page) => box(page.locator("se-timeline .ticks"));
+
+  test("drag on the ruler marks a segment (clicking still seeks); its handles move its ends", async ({ page }) => {
+    const { z } = await setup(page);
+    const t = await ticks(page);
+    await drag(page, t.x + 2 * z, t.y + 10, 3 * z, 0, { alt: true });
+    let r = await range(page);
+    expect(r.start).toBeCloseTo(2, 1);
+    expect(r.end).toBeCloseTo(5, 1);
+    await expect(page.locator("se-timeline .seg-body")).toBeVisible();
+    await expect(page.locator("se-transport .seg")).toContainText("0:02");
+    await page.mouse.click(t.x + 8 * z, t.y + 10);
+    expect(await ed(page, (p, s) => s.time)).toBeCloseTo(8, 1);
+    expect(await range(page)).toEqual(r); // (a click keeps the segment)
+    const h = await box(page.locator("se-timeline .seg-handle.r"));
+    await drag(page, h.x + h.width / 2, h.y + h.height / 2, 1 * z, 0, { alt: true });
+    expect((await range(page)).end).toBeCloseTo(6, 1);
+    // Snapping: the start handle lands on the image clip's end (4 s).
+    const l = await box(page.locator("se-timeline .seg-handle.l"));
+    await drag(page, l.x + l.width / 2, l.y + l.height / 2, 1.95 * z);
+    expect((await range(page)).start).toBe(4);
+  });
+
+  test("I and O mark it at the playhead; L loops it; its menu and the transport chip clear it", async ({ page }) => {
+    await setup(page);
+    await ed(page, (p, s) => s.seek(3));
+    await physicalKey(page, "KeyI", "c"); // (Dvorak's c is QWERTY's I)
+    expect(await range(page)).toEqual({ start: 3, end: 12, loop: false });
+    await ed(page, (p, s) => s.seek(5.5));
+    await physicalKey(page, "KeyO", "r");
+    expect(await range(page)).toEqual({ start: 3, end: 5.5, loop: false });
+    await physicalKey(page, "KeyL", "n");
+    expect((await range(page)).loop).toBe(true);
+    await page.locator("se-timeline .seg-band").click({ button: "right" });
+    expect(await menuItems(page)).toEqual(expect.arrayContaining(["Play the segment", "Stop looping the segment", "Zoom to the segment", "Export the segment as video…", "Export the segment's sound (WAV)…", "Clear the segment"]));
+    await menuPick(page, "Clear the segment");
+    expect(await range(page)).toBe(null);
+    await ed(page, (p, s) => s.setRange({ start: 1, end: 2 }));
+    await page.locator("se-transport .seg button[title='Clear the segment']").click();
+    expect(await range(page)).toBe(null);
+  });
+
+  test("Shift+Space plays just the segment and stops at its end; looping keeps playing inside it", async ({ page }) => {
+    await setup(page);
+    await ed(page, (p, s) => (s.setRange({ start: 1, end: 1.6 }), s.seek(8)));
+    await page.keyboard.press("Shift+Space");
+    await expect.poll(() => ed(page, (p, s) => s.playing), { timeout: 5000 }).toBe(true);
+    await expect.poll(() => ed(page, (p, s) => s.playing), { timeout: 5000 }).toBe(false);
+    expect(await ed(page, (p, s) => s.time)).toBeCloseTo(1.6, 1);
+    // Looping: Space plays inside the segment and wraps back to its start.
+    await ed(page, (p, s) => s.setRange({ ...s.range, loop: true }));
+    await page.keyboard.press("Space");
+    const seen = [];
+    for (let i = 0; i < 30; i++) (seen.push(await ed(page, (p, s) => s.time)), await page.waitForTimeout(50));
+    await page.keyboard.press("Space");
+    expect(Math.min(...seen)).toBeGreaterThanOrEqual(0.99);
+    expect(Math.max(...seen)).toBeLessThanOrEqual(1.7);
+    expect(seen.some((t, i) => i && t < seen[i - 1])).toBe(true); // (it wrapped)
+  });
+
+  test("a segment can't outlast the spark: shortening the spark trims it", async ({ page }) => {
+    await setup(page);
+    await ed(page, (p, s) => s.setRange({ start: 4, end: 10 }));
+    await ed(page, (p, s) => s.update((d) => (d.duration = 7)));
+    expect(await range(page)).toEqual({ start: 4, end: 7, loop: false });
+    await ed(page, (p, s) => s.update((d) => (d.duration = 3)));
+    expect(await range(page)).toBe(null);
+  });
+
+  test("each tab keeps its own segment", async ({ page }) => {
+    await setup(page);
+    await ed(page, (p, s) => s.setRange({ start: 2, end: 3 }));
+    await ed(page, (p, s, a) => a.newProjectAction());
+    expect(await range(page)).toBe(null);
+    await page.locator("se-tabs .tab").first().click();
+    expect(await range(page)).toEqual({ start: 2, end: 3, loop: false });
   });
 });

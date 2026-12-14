@@ -2,7 +2,7 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
-import { newProject, newClip, newObject, newTrack, normalize, maxDur, valuesAt, keyPropsFor, hasSound, objStart, objDur, index, CLIP_KEYS, VIDEO_KEYS, AUDIO_KEYS } from "../../editor/src/project.js";
+import { newProject, newClip, newObject, newTrack, normalize, fixCamera, HOME_SHOT, maxDur, valuesAt, keyPropsFor, hasSound, objStart, objDur, index, CLIP_KEYS, VIDEO_KEYS, AUDIO_KEYS } from "../../editor/src/project.js";
 import { validate } from "../../skills/spark-media/scripts/lib/validate.mjs";
 import { resolveControls } from "../../src/controls.js";
 import { json, root } from "./helpers.mjs";
@@ -162,5 +162,30 @@ describe("viewer controls", () => {
   test("object form keeps options", () => {
     const c = withPage(null, undefined, () => resolveControls({ controls: { navigate: { speed: 3 } } }, host()));
     assert.deepEqual(c.navigate, { speed: 3 });
+  });
+});
+
+describe("the camera's fixed start and end keyframes", () => {
+  const cam = (p) => p.scene.camera.keys.map((k) => [k.t, k.fixed || null, k.position, k.fov]);
+  test("a new project starts and ends on the regular shot", () => {
+    const p = normalize(newProject());
+    assert.deepEqual(cam(p), [[0, "start", HOME_SHOT.position, 50], [10, "end", HOME_SHOT.position, 50]]);
+  });
+  test("the end follows the length; moves at or past either end go; base values mirror the start", () => {
+    const p = normalize(newProject());
+    p.scene.camera.keys.splice(1, 0, { t: 4, position: [1, 1, 1] }, { t: 9.5, fov: 20 });
+    p.scene.camera.keys[0].fov = 35;
+    p.duration = 6;
+    fixCamera(p);
+    assert.deepEqual(cam(p), [[0, "start", HOME_SHOT.position, 35], [4, null, [1, 1, 1], undefined], [6, "end", HOME_SHOT.position, 50]]);
+    assert.equal(p.scene.camera.fov, 35);
+  });
+  test("older projects: the start from the base values, the end holding where the last move left it", () => {
+    const p = newProject();
+    p.duration = 8;
+    p.scene.camera = { position: [1, 2, 3], target: [0, 1, 0], fov: 40, keys: [{ t: 2, position: [5, 5, 5] }, { t: 5, fov: 30 }] };
+    normalize(p);
+    assert.deepEqual(cam(p), [[0, "start", [1, 2, 3], 40], [2, null, [5, 5, 5], undefined], [5, null, undefined, 30], [8, "end", [5, 5, 5], 30]]);
+    assert.deepEqual(p.scene.camera.keys.at(-1).target, [0, 1, 0]);
   });
 });

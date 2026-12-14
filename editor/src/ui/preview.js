@@ -78,24 +78,46 @@ class Preview extends LitElement {
     this.fit();
   }
 
-  toggle() {
+  // Play / pause. With a looping segment marked, playing stays inside it (from its start if the playhead is
+  // outside it); `segment` plays the segment once from its start (or looping, if it loops).
+  toggle({ segment = false } = {}) {
     const pl = this.player;
     if (!pl) return;
-    if (store.playing) {
+    if (store.playing && !segment) {
       pl.pause();
       store.playing = false;
       store.emit("playing");
       return;
     }
-    if (store.time >= store.project.duration - 0.01) store.seek(0);
+    const r = store.range, bound = r && (segment || r.loop) ? r : null;
+    this.bound = bound;
+    if (bound && (segment || store.time < bound.start || store.time >= bound.end - 0.01)) store.seek(bound.start);
+    else if (store.time >= store.project.duration - 0.01) store.seek(0);
     pl.seek(store.time);
     pl.play();
+    if (store.playing) return; // (restarted inside the running clock)
     store.playing = true;
     store.emit("playing");
     // The clock follows whichever player is current: edits rebuild the player mid-playback.
     const tick = () => {
       const pl = this.player;
       if (!store.playing || !pl) return;
+      // The segment's end: loop back to its start, or stop there. (The live range, so dragging its handles
+      // while it plays takes effect.)
+      const b = this.bound && store.range ? { ...store.range, loop: store.range.loop } : null;
+      // (A segment ending at the spark's end: a looping spark wraps to 0 by itself, which counts as the end.)
+      if (b && (pl.T >= b.end || (pl.T < store.time - 0.05 && store.time >= b.end - 0.25))) {
+        if (b.loop) pl.seek(b.start);
+        else {
+          pl.pause();
+          pl.seek(b.end);
+          store.time = b.end;
+          store.playing = false;
+          store.emit("time");
+          store.emit("playing");
+          return this.requestUpdate();
+        }
+      }
       store.time = pl.T;
       store.emit("time");
       if (!pl.playing) {

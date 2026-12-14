@@ -40,10 +40,13 @@ class RenderDialog extends LitElement {
     this._opts = { resolution: "stage", fps: 30, quality: "high", format: "mp4", audio: true, download: true, library: false, toProject: false };
   }
 
-  // open("sound") starts on sound only (WAV); open() or open("video") on a video format.
-  async open(kind = "video") {
+  // open("sound") starts on sound only (WAV); open() or open("video") on a video format. { segment: true }
+  // renders just the marked segment (the Range list offers it whenever one is marked).
+  // { library: true } sends it to the shared media library instead of downloading.
+  async open(kind = "video", { segment = false, library = false } = {}) {
     const f = this._opts.format;
-    this._opts = { ...this._opts, format: kind === "sound" ? "wav" : f === "wav" ? "mp4" : f };
+    this._opts = { ...this._opts, format: kind === "sound" ? "wav" : f === "wav" ? "mp4" : f, segment: segment && !!store.range };
+    Object.assign(this._opts, library ? { library: true, download: false } : { library: false, download: true, toProject: false });
     this._open = true;
     this._job = null;
     this.refreshCaps();
@@ -68,9 +71,11 @@ class RenderDialog extends LitElement {
     this._job = { stage: "Starting", frame: 0, total: 1, ctl, t0 };
     const job = (patch) => (this._job = { ...this._job, ...patch });
     try {
-      const o = this._opts, fn = frames ? renderFrames : o.format === "wav" ? renderSound : renderVideo;
+      const seg = this._opts.segment && store.range, o = { ...this._opts, range: seg ? { start: seg.start, end: seg.end } : null };
+      const fn = frames ? renderFrames : o.format === "wav" ? renderSound : renderVideo;
       const r = await fn(store.project, o, { signal: ctl.signal, onStage: (stage) => job({ stage }), onProgress: (frame, total) => job({ frame, total }) });
-      const name = `${(store.project.title || "spark").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "spark"}.${r.ext}`;
+      const stem = (store.project.title || "spark").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "spark";
+      const name = `${stem}${seg ? `-${+seg.start.toFixed(2)}s-${+seg.end.toFixed(2)}s` : ""}.${r.ext}`;
       const url = URL.createObjectURL(r.blob), toLibrary = o.library && !frames, where = [];
       if (o.download || !toLibrary) (Object.assign(document.createElement("a"), { href: url, download: name }).click(), where.push("downloaded"));
       if (toLibrary) {
@@ -106,6 +111,7 @@ class RenderDialog extends LitElement {
   render() {
     if (!this._open) return "";
     const o = this._opts, caps = this._caps, p = store.project, [w, h] = outputSize(p, o.resolution);
+    const seg = o.segment && store.range, len = +(seg ? seg.end - seg.start : p.duration).toFixed(3);
     const busy = this._job && !this._job.done && !this._job.error, cur = caps?.[o.format];
     const sound = o.format === "wav", noEncoder = !sound && caps && !caps.mp4.video && !caps.webm.video;
     const close = () => (busy ? this._job.ctl.abort() : (this._open = false));
@@ -114,13 +120,16 @@ class RenderDialog extends LitElement {
         <div class="head">${icon(sound ? "musical-note" : "computer-desktop", 18)} ${sound ? "Render sound" : "Render video"} <span class="grow"></span>
           <button class="btn icon ghost" ?disabled=${busy} @click=${close} aria-label="Close">${icon("x-mark", 16)}</button></div>
         <div class="body">
+          ${store.range ? html`<div class="f"><label>Range</label><select name="range" ?disabled=${busy} @change=${(e) => this.set("segment", e.target.value === "segment")}>
+            <option value="all" ?selected=${!seg}>The whole spark · 0–${p.duration}s</option>
+            <option value="segment" ?selected=${!!seg}>The marked segment · ${store.range.start.toFixed(2)}–${store.range.end.toFixed(2)}s</option></select></div>` : ""}
           ${sound ? "" : html`<div class="f"><label>Resolution</label><select ?disabled=${busy} @change=${(e) => this.set("resolution", e.target.value)}>
             ${RESOLUTIONS.map(([v, l]) => html`<option value=${v} ?selected=${o.resolution === v}>${l} · ${outputSize(p, v).join("×")}</option>`)}</select></div>
           <div class="f"><label>Frame rate</label><select ?disabled=${busy} @change=${(e) => this.set("fps", +e.target.value)}>
             ${[24, 25, 30, 50, 60].map((f) => html`<option value=${f} ?selected=${o.fps === f}>${f} fps</option>`)}</select></div>
           <div class="f"><label>Quality</label><select ?disabled=${busy} @change=${(e) => this.set("quality", e.target.value)}>
             ${[["low", "Low (small file)"], ["medium", "Medium"], ["high", "High"], ["best", "Best (large file)"]].map(([v, l]) => html`<option value=${v} ?selected=${o.quality === v}>${l}</option>`)}</select></div>`}
-          <div class="f"><label>Format</label><select ?disabled=${busy} @change=${(e) => this.set("format", e.target.value)}>
+          <div class="f"><label>Format</label><select name="format" ?disabled=${busy} @change=${(e) => this.set("format", e.target.value)}>
             <option value="mp4" ?selected=${o.format === "mp4"} ?disabled=${caps && !caps.mp4.video}>MP4${caps?.mp4.video ? ` (${caps.mp4.video}${caps.mp4.audio ? " + " + caps.mp4.audio : ""})` : caps ? " (not available)" : ""}</option>
             <option value="webm" ?selected=${o.format === "webm"} ?disabled=${caps && !caps.webm.video}>WebM${caps?.webm.video ? ` (${caps.webm.video}${caps.webm.audio ? " + " + caps.webm.audio : ""})` : caps ? " (not available)" : ""}</option>
             <option value="wav" ?selected=${sound}>Sound only (WAV)</option>
@@ -133,8 +142,8 @@ class RenderDialog extends LitElement {
             <label class="check" style="display:flex;gap:6px;align-items:center;padding-left:20px;${o.library ? "" : "opacity:.5"}"><input type="checkbox" name="toProject" .checked=${o.toProject} ?disabled=${busy || !o.library} @change=${(e) => this.set("toProject", e.target.checked)}> and to this project's media</label>
           </div></div>
           <div class="note">${sound
-            ? `The ${p.duration}s mix of every sound in the spark (levels, fades and mutes applied), as 48 kHz stereo WAV.`
-            : `${p.duration}s at ${o.fps} fps is ${Math.round(p.duration * o.fps)} frames, rendered one by one at exact times. Playback hiccups can't affect the file, and it can take longer or shorter than real time.`}</div>
+            ? `The ${len}s mix of every sound in the ${seg ? "segment" : "spark"} (levels, fades and mutes applied), as 48 kHz stereo WAV.`
+            : `${len}s at ${o.fps} fps is ${Math.round(len * o.fps)} frames, rendered one by one at exact times. Playback hiccups can't affect the file, and it can take longer or shorter than real time.`}</div>
           ${noEncoder ? html`<div class="note warn">This browser can't encode video (no WebCodecs encoder). You can still export every frame as PNG plus the sound as WAV in a zip, with the ffmpeg command to join them.</div>` : ""}
           ${this._job ? this.progress() : ""}
         </div>

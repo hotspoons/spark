@@ -11,6 +11,8 @@
 //             volume, muted (sound: audio clips and video clips), keys: [{ t, ease, ...props }] }
 //   links:  [{ id, from: clipId, to: clipId, type: crossfade|slide|zoom|cut, dur }]
 //   scene:  { light, background, camera { position, target, fov, keys }, objects: [object] }
+//           (camera keys always start with a fixed "start" key at 0 and end with a fixed "end" key at the
+//            duration: { t, fixed: "start" | "end", ease, position, target, fov }; its base values mirror the start)
 //   object: { id, name, mesh: box|sphere|plane|<media id of a GLB>, map?, color, unlit, start, dur,
 //             fadeIn, fadeOut, fadeInShape, fadeOutShape, fadeColor,
 //             position, rotation (degrees), scale, opacity, keys: [{ t (from start), ease, ...props }] }
@@ -31,6 +33,8 @@ export const PRIMITIVES = ["box", "sphere", "plane"];
 // Fade curve shapes (Alt+drag a fade handle cycles them) and the easing each compiles to.
 export const FADE_SHAPES = ["linear", "fast", "slow", "smooth"];
 export const SHAPE_EASE = { linear: "linear", fast: "out", slow: "in", smooth: "inOut" };
+// The regular shot: where the camera starts and ends unless keyed elsewhere.
+export const HOME_SHOT = { position: [0, 0.3, 4], target: [0, 0, 0], fov: 50 };
 export const FADES = { fadeIn: 0, fadeOut: 0, fadeInShape: "linear", fadeOutShape: "linear", fadeColor: null };
 
 export function newProject(title = "Untitled spark") {
@@ -46,10 +50,32 @@ export function newProject(title = "Untitled spark") {
     media: [],
     tracks: [newTrack("visual", "Video 1"), newSceneTrack(), newTrack("audio", "Audio 1")],
     links: [],
-    scene: { light: [0.4, 0.8, 1], background: null, camera: { position: [0, 0.3, 4], target: [0, 0, 0], fov: 50, keys: [] }, objects: [] },
+    scene: { light: [0.4, 0.8, 1], background: null, camera: newCamera(), objects: [] },
     created: Date.now(),
     modified: Date.now(),
   };
+}
+
+const pickCam = (v) => JSON.parse(JSON.stringify({ position: v.position, target: v.target, fov: v.fov }));
+export const newCamera = () => ({ ...pickCam(HOME_SHOT), keys: [{ t: 0, fixed: "start", ease: "inOut", ...pickCam(HOME_SHOT) }, { t: 10, fixed: "end", ease: "inOut", ...pickCam(HOME_SHOT) }] });
+
+// The camera's fixed start and end keyframes: present, at 0 and at the duration (the end follows the length),
+// with keyed moves only in between. Base values mirror the start key. Older projects get a start key from
+// their base values and an end key holding wherever the camera was at the end.
+export function fixCamera(p) {
+  p.scene ||= { light: [0.4, 0.8, 1], background: null, objects: [] };
+  p.scene.objects ||= [];
+  p.scene.camera ||= { ...pickCam(HOME_SHOT), keys: [] };
+  const cam = p.scene.camera, D = p.duration, keys = cam.keys || [];
+  const start = keys.find((k) => k.fixed === "start"), end = keys.find((k) => k.fixed === "end");
+  const mid = keys.filter((k) => !k.fixed && k.t > 0.001 && k.t < D - 0.001);
+  const s0 = start || { t: 0, fixed: "start", ease: "inOut", ...pickCam({ ...HOME_SHOT, ...cam }) };
+  s0.t = 0;
+  const e0 = end || { fixed: "end", ease: "inOut", ...pickCam(valuesAt(s0, keys.filter((k) => !k.fixed), D, CAMERA_KEYS)) };
+  e0.t = D;
+  cam.keys = [s0, ...mid, e0];
+  Object.assign(cam, pickCam(s0));
+  return p;
 }
 
 export const newTrack = (type, name) => ({ id: uid("t"), name, type, volume: 1, muted: false, hidden: false, clips: [] });
@@ -65,6 +91,7 @@ export function normalize(p) {
     p.tracks.splice(lastVisual + 1, 0, newSceneTrack());
   }
   for (const t of p.tracks) t.clips ||= [];
+  fixCamera(p);
   return p;
 }
 

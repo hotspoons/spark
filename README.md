@@ -43,6 +43,15 @@ self-contained file). Use the library straight from Pages with
   row above a video to draw 3-D objects over it. Any track reorders by dragging its header.
 - **Layout:** drag the bars beside the preview to resize the library and inspector, or hide and show them with
   the top-bar buttons. The layout is remembered.
+- **Copy and paste:** Ctrl/⌘+C (or X to cut) a clip or 3-D object, then Ctrl/⌘+V pastes it at the playhead
+  with all its settings: fades and their shapes, fade colour, level, mute, loop, in-point, layout and
+  keyframes. It goes on the selected track if it fits, else its own track, else the next free one, and
+  pasting into another project tab brings its media along. Right-click a lane to paste right there.
+- **Segments** (Foyer Studio's start and finish markers): drag on the ruler to mark one (a click still seeks),
+  drag its handles to adjust it, or press I and O to set its start and finish at the playhead. Shift+Space
+  plays just the segment, L loops it, and Export renders only the segment (video or sound).
+- **Camera:** the camera always has fixed start and end keyframes (the squares on its row), on the regular
+  shot until you change them; key moves in between. The end follows the spark's length.
 - **Right-click** anything for its options: clips (split, loop, mute, fades, fade colour), tracks, empty lanes,
   3-D objects, the camera, transitions and library items. 2-D clips can be overlays or pinned in the scene.
 - **Preview:** a live Spark player that follows the playhead. Drag or resize the selected clip right on it.

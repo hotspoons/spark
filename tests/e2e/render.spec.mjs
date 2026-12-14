@@ -244,6 +244,32 @@ test.describe("video export from the editor", () => {
     await expect(page.locator("se-palette .section.shared .item")).toHaveCount(1);
   });
 
+  test("a marked segment exports on its own: video of just that stretch, and its sound", async ({ page }) => {
+    test.setTimeout(150_000);
+    await colourProject(page);
+    await ed(page, (p, s) => s.setRange({ start: 0.5, end: 1.5 }));
+    await page.locator("se-transport .seg button[title^='Export']").click();
+    await menuPick(page, "Export the segment as video");
+    const dlg = page.locator("se-render");
+    await expect(dlg.locator("select[name=range]")).toHaveValue("segment");
+    const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 120_000 }), dlg.locator("button.primary").click()]);
+    expect(dl.suggestedFilename()).toBe("colours-0.5s-1.5s.mp4");
+    const info = await inspect(page, readFileSync(await dl.path()), "video/mp4");
+    expect(info.duration).toBeGreaterThan(0.9);
+    expect(info.duration).toBeLessThan(1.15);
+    expect(info.at05[2]).toBeGreaterThan(180); // 0.5 s into the file is 1.0 s into the spark: blue
+    expect(info.audio?.peak).toBeGreaterThan(0.05);
+    // The sound of the segment, from the same dialog: 1 s of WAV.
+    await dlg.locator("select[name=format]").selectOption("wav");
+    const [wavDl] = await Promise.all([page.waitForEvent("download", { timeout: 60_000 }), dlg.locator("button.primary").click()]);
+    expect(wavDl.suggestedFilename()).toBe("colours-0.5s-1.5s.wav");
+    const bytes = readFileSync(await wavDl.path());
+    expect(bytes.readUInt32LE(40) / (2 * 2 * 48000)).toBeCloseTo(1, 1);
+    // Back to the whole spark.
+    await dlg.locator("select[name=range]").selectOption("all");
+    await expect(dlg.locator(".note").first()).toContainText("The 2s mix");
+  });
+
   test("4K: a 3840×2160 render", async ({ page }) => {
     test.setTimeout(180_000);
     await colourProject(page);

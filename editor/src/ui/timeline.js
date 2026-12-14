@@ -156,6 +156,8 @@ class Timeline extends DragMixin(LitElement) {
       { label: "Split at playhead", icon: "scissors", shortcut: "S", action: act.splitAtPlayhead },
       { label: "Add keyframe at playhead", icon: "plus", shortcut: "K", action: act.addKeyframe },
       { label: "Duplicate", icon: "document-duplicate", shortcut: "Ctrl+D", action: act.duplicateSelection },
+      { label: "Copy", icon: "clipboard", shortcut: "Ctrl+C", action: () => act.copySelection() },
+      { label: "Cut", icon: "scissors", shortcut: "Ctrl+X", action: () => act.copySelection({ cut: true }) },
       ...(c.kind === "media" && m?.type !== "image" ? [{ label: c.loop ? "Stop looping" : "Loop media", icon: "loop", action: () => toggle("loop") }] : []),
       ...(hasSound(c, t, m) ? [{ label: c.muted ? "Unmute clip" : "Mute clip", icon: c.muted ? "speaker-wave" : "speaker-x-mark", action: () => toggle("muted") },
         { label: "Reset level to 100%", icon: "adjustments-vertical", disabled: (c.volume ?? 1) === 1, action: () => store.update((p) => (index(p).clips.get(c.id).volume = 1)) }] : []),
@@ -179,6 +181,8 @@ class Timeline extends DragMixin(LitElement) {
       { label: "End at playhead", icon: "arrow-down-left-on-square", action: () => store.update((p) => { const x = p.scene.objects.find((y) => y.id === o.id); x.dur = Math.max(0.1, +(store.time - objStart(x)).toFixed(3)); }) },
       { label: "Span the whole spark", icon: "arrows-pointing-out", action: () => store.update((p) => { const x = p.scene.objects.find((y) => y.id === o.id); x.start = 0; x.dur = p.duration; }) },
       { label: "Duplicate", icon: "document-duplicate", shortcut: "Ctrl+D", action: act.duplicateSelection },
+      { label: "Copy", icon: "clipboard", shortcut: "Ctrl+C", action: () => act.copySelection() },
+      { label: "Cut", icon: "scissors", shortcut: "Ctrl+X", action: () => act.copySelection({ cut: true }) },
       ...this.fadeItems({ kind: "object", id: o.id }, o),
       ...[o.mesh, o.map].map(act.mediaById).filter((m) => m && !store.shared.some((x) => x.id === m.id))
         .map((m) => ({ label: `Add ${m.name} to the shared library`, icon: "circle-stack", action: () => act.promote(m.id) })),
@@ -194,7 +198,10 @@ class Timeline extends DragMixin(LitElement) {
     showContextMenu(e, [
       { heading: "Camera" },
       { label: "Add keyframe at playhead", icon: "plus", shortcut: "K", action: act.addKeyframe },
-      { label: "Clear camera keyframes", icon: "x-mark", disabled: !store.project.scene.camera.keys.length, action: () => store.update((p) => (p.scene.camera.keys = [])) },
+      { label: "Clear the camera moves (keep start and end)", icon: "x-mark", disabled: !store.project.scene.camera.keys.some((k) => !k.fixed), action: act.clearCameraMoves },
+      { separator: true },
+      { label: "Reset the start to the regular shot", icon: "arrow-path", action: () => act.resetCameraKey(0) },
+      { label: "Reset the end to the regular shot", icon: "arrow-path", action: () => act.resetCameraKey(store.project.scene.camera.keys.length - 1) },
     ]);
   }
 
@@ -206,6 +213,7 @@ class Timeline extends DragMixin(LitElement) {
       { heading: `${t.name} · ${at.toFixed(2)}s` },
       ...(t.type === "visual" ? [{ label: "Add text here", icon: "pencil-square", action: () => act.addClip(null, t.id, at) }] : []),
       { label: "Move playhead here", icon: "clock", action: () => store.seek(at) },
+      ...(act.copied() ? [{ label: `Paste ${act.copied().name} here`, icon: "clipboard-document-check", action: () => act.paste(at, t.id) }] : []),
       { separator: true },
       { label: "Add video track", icon: "computer-desktop", action: () => act.addTrack("visual") },
       { label: "Add audio track", icon: "musical-note", action: () => act.addTrack("audio") },
@@ -241,6 +249,7 @@ class Timeline extends DragMixin(LitElement) {
         { label: "Move down", icon: "arrow-down", disabled: i === store.project.tracks.length - 1, action: () => move(1) },
         { label: "Draw on top of everything", icon: "arrow-up", disabled: i === 0, action: () => store.update((p) => p.tracks.unshift(...p.tracks.splice(i, 1))) },
         { separator: true },
+        ...(act.copied()?.kind === "object" ? [{ label: `Paste ${act.copied().name} at the playhead`, icon: "clipboard-document-check", action: () => act.paste() }] : []),
         { label: "Add a box", icon: "cube", action: () => act.addObject("box") },
       ]);
     showContextMenu(e, [
@@ -405,9 +414,49 @@ class Timeline extends DragMixin(LitElement) {
               <div class="edge l" @pointerdown=${(e) => this.startObj(e, ent, "trim-l")}></div>
               <div class="edge r" @pointerdown=${(e) => this.startObj(e, ent, "trim-r")}></div>
             </div>`}
-        ${ent.keys.map((k, i) => html`<i class="kf row ${sel && s.key === i ? "sel" : ""}" style="left:${this.x(start + k.t)}px" title="Keyframe @ ${(start + k.t).toFixed(2)}s"
+        ${ent.keys.map((k, i) => html`<i class="kf row ${k.fixed ? `fixed ${k.fixed}` : ""} ${sel && s.key === i ? "sel" : ""}" style="left:${this.x(start + k.t)}px"
+            title=${k.fixed ? `The camera's ${k.fixed} keyframe (fixed at ${(start + k.t).toFixed(2)}s): click to edit its shot` : `Keyframe @ ${(start + k.t).toFixed(2)}s`}
             @pointerdown=${(e) => this.startKey(e, selKind, i, start, dur)}></i>`)}
       </div>`;
+  }
+
+  // ---------- the segment (start and finish markers, ported from Foyer Studio's loop range)
+  get editor() { return this.getRootNode().host; }
+
+  segRuler() {
+    const r = store.range;
+    if (!r) return "";
+    const fmt = (t) => `${t.toFixed(2)}s`;
+    return html`
+      <div class="seg-band ${r.loop ? "loop" : ""}" style="left:${this.x(r.start)}px;width:${this.x(r.end - r.start)}px"
+        title="Segment ${fmt(r.start)}–${fmt(r.end)}: double-click to play it, right-click for more"
+        @pointerdown=${(e) => e.button === 0 && e.stopPropagation()} @dblclick=${() => this.editor.preview.toggle({ segment: true })}
+        @contextmenu=${this.segMenu}>${r.loop ? icon("loop", 10) : ""}<span>${fmt(r.end - r.start)}</span></div>
+      <div class="seg-handle l" style="left:${this.x(r.start)}px" title="Segment start (${fmt(r.start)}): drag to move it" @pointerdown=${(e) => this.segDown(e, "l")} @contextmenu=${this.segMenu}></div>
+      <div class="seg-handle r" style="left:${this.x(r.end)}px" title="Segment end (${fmt(r.end)}): drag to move it" @pointerdown=${(e) => this.segDown(e, "r")} @contextmenu=${this.segMenu}></div>`;
+  }
+
+  segMenu(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    const r = store.range, ed = this.getRootNode().host;
+    showContextMenu(e, [
+      { heading: `Segment ${r.start.toFixed(2)}–${r.end.toFixed(2)}s` },
+      { label: "Play the segment", icon: "play", shortcut: "Shift+Space", action: () => ed.preview.toggle({ segment: true }) },
+      { label: r.loop ? "Stop looping the segment" : "Loop the segment", icon: "loop", shortcut: "L", action: () => store.setRange({ ...r, loop: !r.loop }) },
+      { label: "Zoom to the segment", icon: "magnifying-glass", action: () => this.zoomTo(r.start, r.end) },
+      { separator: true },
+      { label: "Export the segment as video…", icon: "computer-desktop", action: () => ed.renderRoot.querySelector("se-render").open("video", { segment: true }) },
+      { label: "Export the segment's sound (WAV)…", icon: "musical-note", action: () => ed.renderRoot.querySelector("se-render").open("sound", { segment: true }) },
+      { separator: true },
+      { label: "Clear the segment", icon: "x-mark", action: () => store.setRange(null) },
+    ]);
+  }
+
+  zoomTo(a, b) {
+    const w = (this.scroller?.clientWidth || 800) - HEAD - 60;
+    this.setZoom(w / Math.max(0.1, b - a));
+    this.updateComplete.then(() => (this.scroller.scrollLeft = Math.max(0, a * this.zoom - 30)));
   }
 
   links(rows) {
@@ -440,6 +489,7 @@ class Timeline extends DragMixin(LitElement) {
             <div class="corner">${icon("clock", 12)} Tracks</div>
             <div class="ticks" style="width:${width}px" @pointerdown=${this.rulerDown}>
               ${ticks}
+              ${this.segRuler()}
               <div class="end-handle" style="left:${this.x(p.duration)}px" title="End of the spark: drag to change its length" @pointerdown=${this.endDown}><b>end</b></div>
             </div>
           </div>
@@ -463,6 +513,7 @@ class Timeline extends DragMixin(LitElement) {
           </svg>
           ${lnk.map((k) => html`<div class="badge ${s?.kind === "link" && s.id === k.l.id ? "sel" : ""}" style="left:${HEAD + k.mx}px;top:${RULER + k.my}px"
               @pointerdown=${(e) => (e.stopPropagation(), store.select({ kind: "link", id: k.l.id }))} @contextmenu=${(e) => this.linkMenu(e, k.l)}>${k.l.type} ${k.l.type !== "cut" ? `${k.l.dur}s` : ""}</div>`)}
+          ${store.range ? html`<div class="seg-body ${store.range.loop ? "loop" : ""}" style="left:${HEAD + this.x(store.range.start)}px;width:${this.x(store.range.end - store.range.start)}px;top:${RULER}px;height:${totalH}px"></div>` : ""}
           <div class="playhead" style="left:${HEAD + this.x(store.time)}px"></div>
           ${this._reorder ? html`<div class="reorder-line" style="top:${RULER + this._reorder.y}px"></div>` : ""}
           ${!p.tracks.some((t) => t.clips.length) && !p.scene.objects.length ? html`<div class="empty-hint">Drag media, text or shapes from the library onto a track. Ctrl/⌘ + wheel zooms.</div>` : ""}

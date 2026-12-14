@@ -111,6 +111,7 @@ const ed = await build({
 const edJs = ed.outputFiles[0].text;
 const edHtml = read("editor/index.src.html")
   .replace(/\{\{font:([\w.-]+)\}\}/g, (_, f) => `data:font/woff2;base64,${readFileSync(here("editor/fonts/" + f)).toString("base64")}`)
+  .replace("<!--FAVICON-->", () => `<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,${readFileSync(here("editor/favicon.svg")).toString("base64")}">`)
   .replace("<!--EDITOR-JS-->", () => `<script>${edJs.replace(/<\/script/gi, "<\\/script")}</script>`);
 writeFileSync(here("dist/editor/index.html"), edHtml);
 console.log(`editor/index.html ${(edHtml.length / 1024).toFixed(0)} KB (script ${(edJs.length / 1024).toFixed(0)} KB)`);

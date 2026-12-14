@@ -50,10 +50,23 @@ async function offlinePlayer(project, width) {
 
 export class Cancelled extends Error {}
 
-// Renders the project to a video. opts: { resolution, fps, quality, format: mp4|webm, audio }.
+// The stretch to render: opts.range { start, end } (a segment), else the whole spark.
+const span = (project, opts) => (opts.range ? [Math.max(0, opts.range.start), Math.min(project.duration, opts.range.end)] : [0, project.duration]);
+
+// The mix from `from` seconds on (the sound of a segment: mixed up to its end, then the lead-in dropped).
+async function mixFor(player, from, to) {
+  const mix = await renderAudio(player, { duration: to });
+  if (!mix || from <= 0) return mix;
+  const n0 = Math.min(mix.length - 1, Math.round(from * mix.sampleRate));
+  const out = new AudioBuffer({ length: Math.max(1, mix.length - n0), numberOfChannels: mix.numberOfChannels, sampleRate: mix.sampleRate });
+  for (let c = 0; c < mix.numberOfChannels; c++) out.copyToChannel(mix.getChannelData(c).subarray(n0), c);
+  return out;
+}
+
+// Renders the project to a video. opts: { resolution, fps, quality, format: mp4|webm, audio, range? }.
 // onStage(name) and onProgress(frame, total) report progress; signal (AbortSignal) cancels.
 export async function renderVideo(project, opts, { onStage = () => {}, onProgress = () => {}, signal } = {}) {
-  const [width, height] = outputSize(project, opts.resolution), fps = opts.fps || 30, fmt = opts.format === "webm" ? "webm" : "mp4";
+  const [width, height] = outputSize(project, opts.resolution), fps = opts.fps || 30, fmt = opts.format === "webm" ? "webm" : "mp4", [from, to] = span(project, opts);
   const caps = (await capabilities(width, height))[fmt];
   if (!caps.video) throw new Error(`This browser can't encode ${fmt.toUpperCase()} video at ${width}×${height}`);
   onStage("Preparing media");
@@ -68,7 +81,7 @@ export async function renderVideo(project, opts, { onStage = () => {}, onProgres
     let audio = null, mix = null;
     if (opts.audio !== false && caps.audio) {
       onStage("Mixing sound");
-      mix = await renderAudio(player, { duration: project.duration });
+      mix = await mixFor(player, from, to);
       if (mix) {
         audio = new AudioBufferSource({ codec: caps.audio, quality: QUALITIES[opts.quality] || QUALITY_HIGH });
         output.addAudioTrack(audio);
@@ -77,10 +90,10 @@ export async function renderVideo(project, opts, { onStage = () => {}, onProgres
     await output.start();
     if (audio) await audio.add(mix);
     onStage("Rendering frames");
-    const total = Math.max(1, Math.round(project.duration * fps));
+    const total = Math.max(1, Math.round((to - from) * fps));
     for (let i = 0; i < total; i++) {
       if (signal?.aborted) throw new Cancelled("cancelled");
-      await renderer.frame(i / fps);
+      await renderer.frame(from + i / fps);
       await video.add(i / fps, 1 / fps);
       onProgress(i + 1, total);
     }
@@ -89,7 +102,7 @@ export async function renderVideo(project, opts, { onStage = () => {}, onProgres
     audio?.close();
     await output.finalize();
     const mime = fmt === "mp4" ? "video/mp4" : "video/webm";
-    return { blob: new Blob([output.target.buffer], { type: mime }), ext: fmt, width, height, fps, frames: total, videoCodec: caps.video, audioCodec: audio ? caps.audio : null };
+    return { blob: new Blob([output.target.buffer], { type: mime }), ext: fmt, width, height, fps, frames: total, from, to, videoCodec: caps.video, audioCodec: audio ? caps.audio : null };
   } catch (e) {
     await output?.cancel().catch(() => {});
     throw e;
@@ -118,11 +131,11 @@ export async function renderSound(project, opts, { onStage = () => {}, onProgres
     if (signal?.aborted) throw new Cancelled("cancelled");
     onStage("Mixing sound");
     onProgress(0, 1);
-    const mix = await renderAudio(player, { duration: project.duration });
-    if (!mix) throw new Error("This spark has no sound to export");
+    const [from, to] = span(project, opts), mix = await mixFor(player, from, to);
+    if (!mix) throw new Error(opts.range ? "This segment has no sound to export" : "This spark has no sound to export");
     if (signal?.aborted) throw new Cancelled("cancelled");
     onProgress(1, 1);
-    return { blob: new Blob([wav(mix)], { type: "audio/wav" }), ext: "wav", audioOnly: true, seconds: mix.duration, sampleRate: mix.sampleRate, channels: mix.numberOfChannels };
+    return { blob: new Blob([wav(mix)], { type: "audio/wav" }), ext: "wav", audioOnly: true, from, to, seconds: mix.duration, sampleRate: mix.sampleRate, channels: mix.numberOfChannels };
   } finally {
     done();
   }
@@ -130,27 +143,27 @@ export async function renderSound(project, opts, { onStage = () => {}, onProgres
 
 // The no-encoder fallback: frames/00001.png … plus sound.wav and a README with the ffmpeg command.
 export async function renderFrames(project, opts, { onStage = () => {}, onProgress = () => {}, signal } = {}) {
-  const [width, height] = outputSize(project, opts.resolution), fps = opts.fps || 30;
+  const [width, height] = outputSize(project, opts.resolution), fps = opts.fps || 30, [from, to] = span(project, opts);
   onStage("Preparing media");
   const { player, done } = await offlinePlayer(project, width);
   try {
     const renderer = new FrameRenderer(player, { width, height });
     await renderer.ready();
-    const files = [], total = Math.max(1, Math.round(project.duration * fps));
+    const files = [], total = Math.max(1, Math.round((to - from) * fps));
     onStage("Rendering frames");
     for (let i = 0; i < total; i++) {
       if (signal?.aborted) throw new Cancelled("cancelled");
-      await renderer.frame(i / fps);
+      await renderer.frame(from + i / fps);
       const png = await new Promise((ok) => renderer.canvas.toBlob(ok, "image/png"));
       files.push({ name: `frames/${String(i + 1).padStart(5, "0")}.png`, data: new Uint8Array(await png.arrayBuffer()) });
       onProgress(i + 1, total);
     }
     onStage("Mixing sound");
-    const mix = opts.audio !== false ? await renderAudio(player, { duration: project.duration }) : null;
+    const mix = opts.audio !== false ? await mixFor(player, from, to) : null;
     if (mix) files.push({ name: "sound.wav", data: wav(mix) });
     const cmd = `ffmpeg -framerate ${fps} -i frames/%05d.png ${mix ? "-i sound.wav -c:a aac -b:a 192k " : ""}-c:v libx264 -pix_fmt yuv420p -crf 18 out.mp4`;
-    files.push({ name: "README.txt", data: new TextEncoder().encode(`${project.title}: ${total} frames at ${fps} fps, ${width}×${height}.\nJoin them into a video with ffmpeg:\n\n  ${cmd}\n`) });
-    return { blob: new Blob([writeZip(files)], { type: "application/zip" }), ext: "zip", width, height, fps, frames: total };
+    files.push({ name: "README.txt", data: new TextEncoder().encode(`${project.title}${opts.range ? ` (${from}s to ${to}s)` : ""}: ${total} frames at ${fps} fps, ${width}×${height}.\nJoin them into a video with ffmpeg:\n\n  ${cmd}\n`) });
+    return { blob: new Blob([writeZip(files)], { type: "application/zip" }), ext: "zip", width, height, fps, frames: total, from, to };
   } finally {
     done();
   }

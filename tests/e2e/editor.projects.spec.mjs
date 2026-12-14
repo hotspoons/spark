@@ -227,3 +227,33 @@ test.describe("shared media library", () => {
     await expect.poll(() => page.evaluate(() => Object.values(document.querySelector("spark-editor").shadowRoot.querySelector("se-preview").player.assets)[0]?.src.slice(0, 5))).toBe("blob:");
   });
 });
+
+test.describe("shared library: dragging and exporting to it", () => {
+  test("dragging project media onto the shared library section shares it (once)", async ({ page }) => {
+    await openEditor(page);
+    await samples(page);
+    await dragFromLibrary(page, projectItems(page).filter({ hasText: "loop" }), page.locator("se-palette .section.shared"), { x: 60, y: 10 });
+    await expect(sharedItems(page)).toHaveCount(1);
+    await expect(sharedItems(page).first()).toContainText("loop.gif");
+    // Already shared: dropping it again changes nothing.
+    await dragFromLibrary(page, projectItems(page).filter({ hasText: "loop" }), page.locator("se-palette .section.shared"), { x: 60, y: 10 });
+    await expect(sharedItems(page)).toHaveCount(1);
+  });
+
+  test("Export → … to the shared library opens the render dialog sending there, not downloading", async ({ page }) => {
+    await openEditor(page);
+    await page.locator("spark-editor").getByText("Export").first().click();
+    expect(await menuItems(page)).toEqual(expect.arrayContaining(["Video to the shared library…", "Sound to the shared library…"]));
+    await menuPick(page, "Sound to the shared library");
+    const dlg = page.locator("se-render");
+    await expect(dlg.locator("input[name=library]")).toBeChecked();
+    await expect(dlg.locator("input[name=download]")).not.toBeChecked();
+    await expect(dlg.getByText("Render sound").first()).toBeVisible();
+    await dlg.locator("button[aria-label=Close]").click();
+    // The plain Video… item goes back to downloading.
+    await page.locator("spark-editor").getByText("Export").first().click();
+    await menuPick(page, "Video (MP4");
+    await expect(dlg.locator("input[name=download]")).toBeChecked();
+    await expect(dlg.locator("input[name=library]")).not.toBeChecked();
+  });
+});

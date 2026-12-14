@@ -88,6 +88,10 @@ Older `.spark-project.json` files (a single JSON with `mediaData: { id: dataURI 
 - **keys:**
   - `t` is relative to the clip's or object's start (absolute for the camera). Each key holds only the
     props it changes, plus an optional `ease`.
+  - The camera always has a fixed **start** key (`"fixed": "start"`, `t` 0) and **end** key (`"fixed": "end"`,
+    `t` = `duration`, following it), on the regular shot (`position [0, 0.3, 4]`, `target [0, 0, 0]`, `fov 50`)
+    unless set otherwise; its base values mirror the start key. You may leave them out: the editor adds them
+    (the start from the base values, the end holding wherever the last key left the camera).
   - Keyable props: clips `x y w h opacity scale rotate` (video clips also `volume`; audio clips: `volume`), objects
     `position rotation scale color opacity`, and the camera `position target fov`.
 - **objects:**

@@ -22,6 +22,16 @@ export const timelineStyles = [
     .tick { position: absolute; bottom: 0; width: 1px; background: color-mix(in oklab, var(--color-border) 50%, transparent); height: 6px; }
     .tick.major { background: var(--color-border); height: 12px; }
     .tick span { position: absolute; left: 4px; bottom: 9px; font: 10px var(--font-mono); color: var(--color-text-muted); white-space: nowrap; }
+    /* the segment (Foyer Studio's loop range): a band in the ruler with start/finish handles, tinting the lanes */
+    .seg-band { position: absolute; top: 0; height: 100%; z-index: 2; display: flex; align-items: flex-start; justify-content: center; gap: 3px;
+      background: color-mix(in oklab, var(--color-accent) 55%, transparent); border-left: 1px solid var(--color-accent); border-right: 1px solid var(--color-accent);
+      font: 600 9px var(--font-mono); color: #fff; padding-top: 2px; cursor: pointer; overflow: hidden; white-space: nowrap; }
+    .seg-band.loop { background: color-mix(in oklab, #dece5c 50%, transparent); border-color: #dece5c; color: #1a1a1a; }
+    .seg-handle { position: absolute; top: 0; height: 100%; width: 8px; margin-left: -4px; z-index: 4; cursor: ew-resize; }
+    .seg-handle:hover, .seg-handle.drag { background: color-mix(in oklab, var(--color-accent) 65%, transparent); }
+    .seg-body { position: absolute; z-index: 14; pointer-events: none; background: color-mix(in oklab, var(--color-accent) 10%, transparent);
+      border-left: 1px solid color-mix(in oklab, var(--color-accent) 70%, transparent); border-right: 1px solid color-mix(in oklab, var(--color-accent) 70%, transparent); }
+    .seg-body.loop { background: color-mix(in oklab, #dece5c 8%, transparent); border-color: color-mix(in oklab, #dece5c 70%, transparent); }
     .end-handle { position: absolute; top: 0; bottom: 0; width: 10px; margin-left: -5px; cursor: ew-resize; z-index: 3; }
     .end-handle::after { content: ""; position: absolute; left: 4px; top: 3px; bottom: 0; width: 2px; background: var(--color-warning); }
     .end-handle b { position: absolute; left: 8px; top: 1px; padding: 0 3px; border-radius: 3px; background: var(--color-surface-elevated); font: 600 9px var(--font-sans); color: var(--color-warning); letter-spacing: .06em; text-transform: uppercase; }
@@ -100,6 +110,12 @@ export const timelineStyles = [
       background: var(--color-warning); border: 1px solid rgba(0,0,0,.6); border-radius: 1px; }
     .kf.sel { background: #fff; box-shadow: 0 0 0 2px var(--color-warning); }
     .kf.row { bottom: auto; top: 50%; margin-top: -5px; }
+    /* the camera's fixed start and end keyframes: squares pinned inside the ends, not draggable */
+    .kf.fixed { cursor: pointer; transform: none; width: 11px; height: 11px; margin-top: -5.5px; border-radius: 2px;
+      box-shadow: inset 0 0 0 2px rgba(0,0,0,.35); }
+    .kf.fixed.sel { box-shadow: inset 0 0 0 2px rgba(0,0,0,.35), 0 0 0 2px var(--color-warning); }
+    .kf.fixed.start { margin-left: 1px; }
+    .kf.fixed.end { margin-left: -12px; }
     .span.obj { top: 4px; bottom: 4px; cursor: grab; border-radius: 4px; overflow: visible; }
     .span.obj:hover { filter: brightness(1.1); z-index: 8; }
     .span.obj.dragging { cursor: grabbing; filter: brightness(1.2); z-index: 9; }

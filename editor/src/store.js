@@ -2,10 +2,10 @@
 // selection and playhead are the store's own fields (project, past, future, selection, time), so the panels
 // only ever see "the project". Every change autosaves to browser storage; open tabs are remembered.
 import * as db from "./db.js";
-import { newProject, normalize } from "./project.js";
+import { newProject, normalize, fixCamera } from "./project.js";
 
 const LIMIT = 200;
-const TAB_FIELDS = ["project", "past", "future", "selection", "time", "saved", "saveError"];
+const TAB_FIELDS = ["project", "past", "future", "selection", "time", "saved", "saveError", "range"];
 
 // "Spark · Dec 14, 2026 · 3 media" for projects the user hasn't named.
 export function autoTitle(p) {
@@ -51,7 +51,7 @@ class Store extends EventTarget {
     const open = this.tabs.find((t) => t.id === project.id);
     if (open) return this.activate(open.id);
     this.stash();
-    this.tabs.push({ id: project.id, project, past: [], future: [], selection: null, time: 0, saved: true });
+    this.tabs.push({ id: project.id, project, past: [], future: [], selection: null, time: 0, saved: true, range: null });
     this.activate(project.id, { stash: false });
     if (remember) this.rememberTabs();
   }
@@ -69,6 +69,7 @@ class Store extends EventTarget {
     this.emit("project");
     this.emit("selection");
     this.emit("time");
+    this.emit("range");
     this.rememberTabs();
   }
 
@@ -114,6 +115,8 @@ class Store extends EventTarget {
   touch() {
     const p = this.project;
     p.modified = Date.now();
+    fixCamera(p); // (its end keyframe follows the length)
+    if (this.range && this.range.end > p.duration) this.setRange(this.range.start < p.duration - 0.05 ? { ...this.range, end: p.duration } : null);
     retitle(p);
     this.version++;
     this.saved = false;
@@ -154,9 +157,9 @@ class Store extends EventTarget {
     const t = this.tabs.find((x) => x.id === this.activeId);
     if (t) t.id = project.id;
     this.activeId = project.id;
-    Object.assign(this, { project, past: [], future: [], selection: null, time: 0, saved: true });
+    Object.assign(this, { project, past: [], future: [], selection: null, time: 0, saved: true, range: null });
     this.version++;
-    for (const e of ["tabs", "project", "selection", "time"]) this.emit(e);
+    for (const e of ["tabs", "project", "selection", "time", "range"]) this.emit(e);
     this.rememberTabs();
   }
 
@@ -192,6 +195,17 @@ class Store extends EventTarget {
       s.kind === "camera" || s.kind === "project";
     if (!ok) this.selection = null;
     this.emit("selection");
+  }
+
+  // The segment (Foyer's loop range): { start, end, loop } marked on the ruler, or null. Per tab, not saved
+  // with the project (it isn't an edit). Play it, loop it, or export just it.
+  setRange(r) {
+    if (r) {
+      const a = Math.max(0, Math.min(r.start, r.end)), b = Math.min(this.project.duration, Math.max(r.start, r.end));
+      r = b - a >= 0.05 ? { start: +a.toFixed(3), end: +b.toFixed(3), loop: !!r.loop } : null;
+    }
+    this.range = r;
+    this.emit("range");
   }
 
   seek(t) {

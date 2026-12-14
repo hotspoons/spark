@@ -235,12 +235,17 @@ export const DragMixin = (Base) => class extends Base {
     if (e.button !== 0) return;
     e.stopPropagation();
     store.select({ ...sel, key: i });
-    const from = store.snapshot(), x0 = e.clientX, t0 = entity(store.project, sel).keys[i].t;
+    const k0 = entity(store.project, sel).keys[i];
+    if (k0.fixed) return store.seek(offset + k0.t); // (the camera's start and end keyframes don't move)
+    // Keyed camera moves stay between its fixed start and end.
+    const lo = sel.kind === "camera" ? 1 / 30 : 0;
+    if (sel.kind === "camera") maxT -= 1 / 30;
+    const from = store.snapshot(), x0 = e.clientX, t0 = k0.t;
     let did = false;
     follow((ev) => {
       if (!did && Math.abs(ev.clientX - x0) < 3) return;
       did = true;
-      const t = Math.min(maxT, Math.max(0, this.snapTime(offset + t0 + (ev.clientX - x0) / this.zoom, null, ev.altKey) - offset));
+      const t = Math.min(maxT, Math.max(lo, this.snapTime(offset + t0 + (ev.clientX - x0) / this.zoom, null, ev.altKey) - offset));
       store.update((p) => (entity(p, sel).keys[i].t = +t.toFixed(3)), { transient: true });
     }, () => {
       if (!did) return;
@@ -265,9 +270,27 @@ export const DragMixin = (Base) => class extends Base {
     this.scrub(e);
   }
 
+  // The ruler, as in Foyer Studio: click to seek, drag to mark a segment (snapping like everything else).
   rulerDown(e) {
-    if (e.button !== 0 || e.target.closest(".end-handle")) return;
-    this.scrub(e);
+    if (e.button !== 0 || e.target.closest(".end-handle, .seg-handle")) return;
+    e.preventDefault();
+    const x0 = e.clientX, t0 = this.snapTime(this.timeAt(e.clientX), null, e.altKey), loop = !!store.range?.loop;
+    let moved = false;
+    follow((ev) => {
+      if (!moved && Math.abs(ev.clientX - x0) <= 3) return;
+      moved = true;
+      store.setRange({ start: t0, end: this.snapTime(this.timeAt(ev.clientX), null, ev.altKey), loop });
+    }, (ev) => !moved && store.seek(this.snapTime(this.timeAt(ev.clientX), null, true)));
+  }
+
+  // Drag a segment handle to move that end of it.
+  segDown(e, edge) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const r = store.range, fixed = edge === "l" ? r.end : r.start, bar = e.currentTarget;
+    bar.classList.add("drag");
+    follow((ev) => store.setRange({ start: fixed, end: this.snapTime(this.timeAt(ev.clientX), null, ev.altKey), loop: r.loop }), () => bar.classList.remove("drag"));
   }
 
   endDown(e) {

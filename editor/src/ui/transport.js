@@ -27,6 +27,12 @@ class Transport extends LitElement {
       .grow { flex: 1; }
       .zoom { display: flex; align-items: center; gap: 6px; color: var(--color-text-muted); }
       .zoom input { width: 120px; }
+      .seg { display: flex; align-items: center; gap: 2px; padding: 0 2px 0 2px; height: 28px; border-radius: 4px; font-size: 11px;
+        border: 1px solid var(--color-accent); background: color-mix(in oklab, var(--color-accent) 18%, var(--color-surface)); }
+      .seg.loop { border-color: #dece5c; background: color-mix(in oklab, #dece5c 14%, var(--color-surface)); }
+      .seg .btn { width: 22px; min-width: 22px; height: 22px; }
+      .seg .mono { padding: 0 4px; }
+      .seg .btn.on { color: #dece5c; border-color: transparent; background: transparent; }
       .loop.on { color: #dece5c; border-color: #dece5c; background: color-mix(in oklab, #dece5c 20%, var(--color-surface)); }
     `,
   ];
@@ -59,6 +65,21 @@ class Transport extends LitElement {
     ]);
   }
 
+  // The marked segment: play it, loop it, export it, clear it.
+  segment(r) {
+    const ed = this.editor;
+    return html`<div class="seg ${r.loop ? "loop" : ""}" title="The marked segment (drag on the ruler to mark one; I and O set its start and end at the playhead)">
+      <button class="btn icon ghost" title="Play the segment (Shift+Space)" @click=${() => ed.preview.toggle({ segment: true })}>${icon("play", 12)}</button>
+      <span class="mono">${clock(r.start)}–${clock(r.end)}</span>
+      <button class="btn icon ghost ${r.loop ? "on" : ""}" title=${r.loop ? "Stop looping the segment (L)" : "Loop the segment (L)"} @click=${() => store.setRange({ ...r, loop: !r.loop })}>${icon("loop", 12)}</button>
+      <button class="btn icon ghost" title="Export the segment…" @click=${(e) => showContextMenu(e, [
+        { label: "Export the segment as video…", icon: "computer-desktop", action: () => ed.renderRoot.querySelector("se-render").open("video", { segment: true }) },
+        { label: "Export the segment's sound (WAV)…", icon: "musical-note", action: () => ed.renderRoot.querySelector("se-render").open("sound", { segment: true }) },
+      ])}>${icon("arrow-up-tray", 12)}</button>
+      <button class="btn icon ghost" title="Clear the segment" @click=${() => store.setRange(null)}>${icon("x-mark", 12)}</button>
+    </div>`;
+  }
+
   render() {
     const p = store.project, z = this.tl?.zoom ?? store.zoom;
     const sliderVal = Math.round((Math.log(z / 4) / Math.log(1200 / 4)) * 1000);
@@ -68,6 +89,7 @@ class Transport extends LitElement {
       <button class="btn icon" title="Go to end (End)" @click=${() => store.seek(p.duration)}>${icon("forward-step", 15)}</button>
       <button class="btn icon loop ${p.loop ? "on" : ""}" title="Loop the spark" @click=${() => store.update((d) => (d.loop = !d.loop))}>${icon("loop", 15)}</button>
       <div class="clock"><b class="now"></b> <span>/ ${clock(p.duration)}</span></div>
+      ${store.range ? this.segment(store.range) : ""}
       <span class="sep"></span>
       <button class="btn" title="Split the selected clip at the playhead (S)" @click=${act.splitAtPlayhead}>${icon("scissors", 14)} Split</button>
       <button class="btn" title="Add a keyframe at the playhead (K)" @click=${act.addKeyframe}>◆ Key</button>
