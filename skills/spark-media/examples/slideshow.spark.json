@@ -1,0 +1,54 @@
+{
+  "spark": 1,
+  "title": "Slideshow: trims, transitions, captions, music bed",
+  "size": [960, 540],
+  "duration": 12,
+  "loop": true,
+  "background": "#000000",
+  "controls": { "fullscreen": true, "volume": true },
+  "assets": {
+    "poster": "https://hotspoons.github.io/spark/media/poster.png",
+    "anim": "https://hotspoons.github.io/spark/media/loop.gif",
+    "clip": { "src": "https://hotspoons.github.io/spark/media/clip.mp4", "muted": true },
+    "music": { "src": "https://hotspoons.github.io/spark/media/jingle.mp3", "loop": true }
+  },
+  "layers": [
+    { "id": "s1", "asset": "poster", "fit": "cover", "visible": false },
+    { "id": "s2", "asset": "clip", "fit": "cover", "visible": false },
+    { "id": "s3", "asset": "anim", "fit": "cover", "visible": false },
+    { "id": "music", "asset": "music", "volume": 0.9 },
+    { "id": "caption", "text": "", "x": 90, "y": 452, "w": 780, "h": 56, "opacity": 0,
+      "style": { "font": "600 28px/1 system-ui, sans-serif", "background": "rgba(0,0,0,.5)", "borderRadius": "999px" } }
+  ],
+  "timeline": [
+    { "at": 0, "do": "play", "target": "music", "from": 0 },
+
+    { "at": 0, "do": "show", "target": "s1" },
+    { "at": 0, "do": "tween", "target": "s1", "dur": 5, "ease": "linear", "to": { "scale": 1.12 } },
+
+    { "at": 4, "do": "show", "target": "s2" },
+    { "at": 4, "do": "play", "target": "clip", "from": 1.5 },
+    { "at": 5, "do": "hide", "target": "s1" },
+
+    { "at": 8, "do": "show", "target": "s3" },
+    { "at": 8, "do": "play", "target": "anim" },
+    { "at": 9, "do": "hide", "target": "s2" },
+    { "at": 9, "do": "stop", "target": "clip" },
+
+    { "at": 0.4, "do": "set", "target": "caption", "to": { "text": "A still that slowly zooms" } },
+    { "at": 0.4, "do": "tween", "target": "caption", "dur": 0.5, "to": { "opacity": 1 } },
+    { "at": 4.2, "do": "set", "target": "caption", "to": { "text": "Video trimmed to start 1.5 s in" } },
+    { "at": 8.2, "do": "set", "target": "caption", "to": { "text": "A GIF on the show's clock" } },
+    { "at": 11.2, "do": "tween", "target": "caption", "dur": 0.6, "to": { "opacity": 0 } },
+
+    { "at": 4, "do": "set", "target": "s2", "to": { "opacity": 0 } },
+    { "at": 4, "do": "tween", "target": "s2", "dur": 1, "to": { "opacity": 1 } },
+    { "at": 4, "do": "tween", "target": "s1", "dur": 1, "to": { "opacity": 0 } },
+
+    { "at": 8, "do": "set", "target": "s3", "to": { "x": 960 } },
+    { "at": 8, "do": "tween", "target": "s3", "dur": 1, "ease": "out", "to": { "x": 0 } },
+    { "at": 8, "do": "tween", "target": "s2", "dur": 1, "ease": "out", "to": { "x": -960 } },
+
+    { "at": 11, "do": "tween", "target": "music", "dur": 1, "ease": "linear", "to": { "volume": 0 } }
+  ]
+}

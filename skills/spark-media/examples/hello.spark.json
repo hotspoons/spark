@@ -1,0 +1,23 @@
+{
+  "spark": 1,
+  "title": "Hello, spark",
+  "size": [960, 540],
+  "duration": 6,
+  "loop": true,
+  "background": "#101018",
+  "controls": { "fullscreen": true, "volume": true },
+  "assets": {
+    "bg": "https://hotspoons.github.io/spark/media/poster.png",
+    "music": "https://hotspoons.github.io/spark/media/jingle.mp3"
+  },
+  "layers": [
+    { "id": "bg", "asset": "bg", "fit": "cover" },
+    { "id": "title", "text": "Hello, spark", "opacity": 0, "scale": 0.8, "style": { "fontSize": "88px" } }
+  ],
+  "timeline": [
+    { "at": 0, "do": "play", "target": "music" },
+    { "at": 0, "do": "tween", "target": "bg", "dur": 6, "ease": "linear", "to": { "scale": 1.15 } },
+    { "at": 0.5, "do": "tween", "target": "title", "dur": 1, "ease": "outBack", "to": { "opacity": 1, "scale": 1 } },
+    { "at": 5, "do": "tween", "target": "title", "dur": 0.8, "to": { "opacity": 0 } }
+  ]
+}

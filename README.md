@@ -38,6 +38,30 @@ runtime, fonts and sample media are all inlined, so it can be deployed or opened
 browser storage is unavailable (some sandboxed frames), work lasts the session and the editor offers project
 files instead. See `THIRD_PARTY.md` for the bundled code it reuses.
 
+## Agent skill
+
+`skills/spark-media/` teaches AI agents to author sparks in code, covering everything the editor can do.
+Point an agent at it, or install it wherever your agent loads skills.
+
+- `SKILL.md`: the workflow and the gotchas
+- `reference/manifest.md`: the full format
+- `reference/recipes.md`: every editor feature as manifest code (tracks, trims, splits, loops, transitions,
+  keyframes, text, 3-D objects, camera, overlay or world space, music sync, cues, export)
+- `reference/editor-project.md`: projects that open in the Spark Editor
+- `examples/`: working sparks and an editor project
+- `scripts/spark.mjs` (Node 18+, no dependencies):
+
+```sh
+node skills/spark-media/scripts/spark.mjs validate my.spark.json          # check targets, types, units, easings
+node skills/spark-media/scripts/spark.mjs pack my.spark.json -o my.html   # one self-contained page (media inlined)
+node skills/spark-media/scripts/spark.mjs link my.spark.json              # a #spark= share link
+node skills/spark-media/scripts/spark.mjs compile project.json            # editor project -> manifest
+node skills/spark-media/scripts/spark.mjs project project.json            # embed media -> .spark-project.json for the editor
+```
+
+`npm run build` refreshes the skill's copy of the runtime (`assets/spark.min.js`) and of the editor's
+compiler (`scripts/lib/compile.mjs`).
+
 ## Three ways to embed
 
 ```html
@@ -117,7 +141,7 @@ controls are opt-in. Each source below overrides the one before it:
 3. the spark's manifest: `"controls": { "navigate": { "speed": 2.5 }, "volume": true }` or `["navigate", "volume"]`
 4. the embed itself: `data-spark-controls="navigate -volume"` (a leading `-` turns a control off)
 
-- **navigate** makes the 3-D scene walkable. W/S or ↑/↓ move, A/D or ←/→ turn, Q/E or Insert/Home strafe, R/F or PageUp/PageDown fly, and Shift goes faster. Hovering shows a large **Explore** button beside the big play/pause button. It captures the mouse to look around, and Esc lets go. Where the page can't capture the mouse (a sandboxed frame), it falls back to drag-to-look. Clicking the scene only plays and pauses. The authored camera runs until the viewer touches a control, and the ⌖ button hands it back. Options are `speed`, `turn` and `layer` (which scene, when there are several).
+- **navigate** makes the 3-D scene walkable. W/S or ↑/↓ move, A/D or ←/→ strafe, Q/E or Insert/Home turn, R/F or PageUp/PageDown fly, and Shift goes faster. Hovering shows a large **Explore** button beside the big play/pause button. It captures the mouse to look around, and Esc lets go. Where the page can't capture the mouse (a sandboxed frame), it falls back to drag-to-look. Clicking the scene only plays and pauses. The authored camera runs until the viewer touches a control, and the ⌖ button hands it back. Options are `speed`, `turn` and `layer` (which scene, when there are several).
 - **fullscreen** adds a full-screen button (or press F when navigation is off). The stage letterboxes to fit the screen. Where real full screen isn't allowed (a sandboxed iframe without `allow="fullscreen"`), the player fills the window instead, and Esc or the button restores it.
 - **volume** adds mute (or press M) and a volume slider, which scale every asset's own `volume`.
 

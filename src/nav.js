@@ -1,13 +1,15 @@
 // Optional walk-around camera for a spark's 3-D scene (controls.navigate).
-//   W/S or ↑/↓ move   A/D or ←/→ turn   Q/E or Insert/Home strafe   R/F or PageUp/PageDown fly   Shift: faster
+//   W/S or ↑/↓ move   A/D or ←/→ strafe   Q/E or Insert/Home turn   R/F or PageUp/PageDown fly   Shift: faster
+// Keys are matched by physical position (KeyboardEvent.code), so they sit in the same place on Dvorak,
+// AZERTY and other layouts.
 // enter() (the player's Explore button) captures the mouse to look around; Esc lets go. Where the page
 // can't capture the mouse (a sandboxed frame, say), exploring falls back to drag-to-look.
 // Until the viewer moves, the authored (timeline) camera runs; recenter() hands it back.
 
 const KEYS = {
   KeyW: "fwd", ArrowUp: "fwd", KeyS: "back", ArrowDown: "back",
-  KeyA: "turnL", ArrowLeft: "turnL", KeyD: "turnR", ArrowRight: "turnR",
-  KeyQ: "strafeL", Insert: "strafeL", KeyE: "strafeR", Home: "strafeR",
+  KeyA: "strafeL", ArrowLeft: "strafeL", KeyD: "strafeR", ArrowRight: "strafeR",
+  KeyQ: "turnL", Insert: "turnL", KeyE: "turnR", Home: "turnR",
   KeyR: "up", PageUp: "up", KeyF: "down", PageDown: "down",
 };
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));

@@ -94,24 +94,28 @@ class SparkEditor extends LitElement {
     act.importFiles(files);
   }
 
+  // Shortcuts match physical keys (KeyboardEvent.code), so they stay put on Dvorak and other layouts.
   onKey(e) {
     if (typing(e)) return;
-    const k = e.key, cmd = e.metaKey || e.ctrlKey;
+    const c = e.code, cmd = e.metaKey || e.ctrlKey;
     const run = (fn) => (e.preventDefault(), fn());
-    if (cmd && k.toLowerCase() === "z") return run(() => (e.shiftKey ? store.redo() : store.undo()));
-    if (cmd && k.toLowerCase() === "y") return run(() => store.redo());
-    if (cmd && k.toLowerCase() === "d") return run(act.duplicateSelection);
-    if (cmd && k.toLowerCase() === "s") return run(() => act.saveProjectFile());
+    if (cmd && c === "KeyZ") return run(() => (e.shiftKey ? store.redo() : store.undo()));
+    if (cmd && c === "KeyY") return run(() => store.redo());
+    if (cmd && c === "KeyD") return run(act.duplicateSelection);
+    if (cmd && c === "KeyS") return run(() => act.saveProjectFile());
     if (cmd || e.altKey) return;
-    if (k === " ") return run(() => this.preview.toggle());
-    if (k === "Delete" || k === "Backspace") return run(act.deleteSelection);
-    if (k === "s" || k === "S") return run(act.splitAtPlayhead);
-    if (k === "k" || k === "K") return run(act.addKeyframe);
-    if (k === "Home") return run(() => store.seek(0));
-    if (k === "End") return run(() => store.seek(store.project.duration));
-    if (k === "ArrowLeft" || k === "ArrowRight") return run(() => (store.selection?.kind === "clip" ? act.nudge(k === "ArrowLeft" ? -1 : 1, e.shiftKey) : store.seek(store.time + (k === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 1 : 1 / 30))));
-    if (k === "=" || k === "+" || k === "-") return run(() => this.timeline.zoomBy(k === "-" ? 1 / 1.25 : 1.25));
-    if (k === "Escape") return store.select(null);
+    if (c === "Space") return run(() => this.preview.toggle());
+    if (c === "Delete" || c === "Backspace") return run(act.deleteSelection);
+    if (c === "KeyS") return run(act.splitAtPlayhead);
+    if (c === "KeyK") return run(act.addKeyframe);
+    if (c === "Home") return run(() => store.seek(0));
+    if (c === "End") return run(() => store.seek(store.project.duration));
+    if (c === "ArrowLeft" || c === "ArrowRight") {
+      const dir = c === "ArrowLeft" ? -1 : 1;
+      return run(() => (store.selection?.kind === "clip" ? act.nudge(dir, e.shiftKey) : store.seek(store.time + dir * (e.shiftKey ? 1 : 1 / 30))));
+    }
+    if (c === "Equal" || c === "NumpadAdd" || c === "Minus" || c === "NumpadSubtract") return run(() => this.timeline.zoomBy(c.includes("Minus") || c.includes("Subtract") ? 1 / 1.25 : 1.25));
+    if (c === "Escape") return store.select(null);
   }
 
   get preview() { return this.renderRoot.querySelector("se-preview"); }

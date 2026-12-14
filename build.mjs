@@ -91,3 +91,16 @@ const edHtml = read("editor/index.src.html")
   .replace("<!--EDITOR-JS-->", () => `<script>${edJs.replace(/<\/script/gi, "<\\/script")}</script>`);
 writeFileSync(here("dist/editor/index.html"), edHtml);
 console.log(`editor/index.html ${(edHtml.length / 1024).toFixed(0)} KB (script ${(edJs.length / 1024).toFixed(0)} KB)`);
+
+// ---------- agent skill: the runtime and the editor's project compiler, kept in step with the source
+mkdirSync(here("skills/spark-media/assets"), { recursive: true });
+writeFileSync(here("skills/spark-media/assets/spark.min.js"), js);
+await build({
+  entryPoints: [here("editor/src/compile.js").pathname],
+  bundle: true,
+  format: "esm",
+  platform: "neutral",
+  outfile: here("skills/spark-media/scripts/lib/compile.mjs").pathname,
+  banner: { js: "// Generated from editor/src/compile.js by build.mjs: the Spark Editor's project -> manifest compiler." },
+});
+console.log("skills/spark-media: runtime and compiler updated");

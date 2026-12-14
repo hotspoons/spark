@@ -168,7 +168,7 @@ export class Player {
         root.classList.toggle("spark-exploring", nav.exploring);
         root.classList.toggle("spark-locked", nav.locked);
         root.classList.toggle("spark-drag", nav.dragLook);
-        hint.textContent = `${nav.dragLook ? "Drag" : "Move the mouse"} to look · WASD/arrows move & turn · Q E strafe · R F fly · Shift faster · Esc to leave`;
+        hint.textContent = `${nav.dragLook ? "Drag" : "Move the mouse"} to look · WASD/arrows move & strafe · Q E turn · R F fly · Shift faster · Esc to leave`;
       });
       this.navScene = this.scenes.find((s) => s.id === opts.layer) || this.scenes[0];
       const explore = button("explore", "Explore the 3-D scene", () => this.nav.enter(), "spark-explore");

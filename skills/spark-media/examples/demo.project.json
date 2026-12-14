@@ -1,0 +1,278 @@
+{
+ "format": "spark-editor/1",
+ "id": "p_demo1",
+ "title": "Editor project example",
+ "size": [
+  960,
+  540
+ ],
+ "duration": 10,
+ "background": "#000000",
+ "loop": true,
+ "controls": {
+  "fullscreen": true,
+  "volume": true,
+  "navigate": false
+ },
+ "media": [
+  {
+   "id": "m_photo",
+   "name": "poster.png",
+   "type": "image",
+   "file": "../../../assets/poster.png",
+   "width": 640,
+   "height": 360
+  },
+  {
+   "id": "m_clip",
+   "name": "clip.mp4",
+   "type": "video",
+   "file": "../../../assets/clip.mp4",
+   "width": 480,
+   "height": 270,
+   "duration": 5
+  },
+  {
+   "id": "m_anim",
+   "name": "loop.gif",
+   "type": "gif",
+   "file": "../../../assets/loop.gif",
+   "width": 200,
+   "height": 113,
+   "duration": 2
+  },
+  {
+   "id": "m_song",
+   "name": "jingle.mp3",
+   "type": "audio",
+   "file": "../../../assets/jingle.mp3",
+   "duration": 6
+  },
+  {
+   "id": "m_gem",
+   "name": "crystal.glb",
+   "type": "model",
+   "file": "../../../assets/crystal.glb"
+  }
+ ],
+ "tracks": [
+  {
+   "id": "t_titles",
+   "name": "Titles",
+   "type": "visual",
+   "muted": false,
+   "hidden": false,
+   "clips": [
+    {
+     "id": "c_title",
+     "kind": "text",
+     "text": "Hello",
+     "start": 0.5,
+     "dur": 3,
+     "in": 0,
+     "loop": false,
+     "x": 96,
+     "y": 216,
+     "w": 768,
+     "h": 108,
+     "opacity": 1,
+     "scale": 1,
+     "rotate": 0,
+     "fit": "contain",
+     "space": "overlay",
+     "style": {
+      "size": 56,
+      "color": "#ffffff",
+      "weight": 800,
+      "align": "center",
+      "background": "",
+      "shadow": true
+     },
+     "keys": [
+      {
+       "t": 2,
+       "ease": "outBack",
+       "y": 60,
+       "scale": 1.4
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "t_video",
+   "name": "Video 1",
+   "type": "visual",
+   "muted": false,
+   "hidden": false,
+   "clips": [
+    {
+     "id": "c_photo",
+     "kind": "media",
+     "media": "m_photo",
+     "start": 0,
+     "dur": 3,
+     "in": 0,
+     "loop": false,
+     "x": 0,
+     "y": 0,
+     "w": 960,
+     "h": 540,
+     "opacity": 1,
+     "scale": 1,
+     "rotate": 0,
+     "fit": "cover",
+     "space": "overlay",
+     "volume": 1,
+     "keys": []
+    },
+    {
+     "id": "c_clip",
+     "kind": "media",
+     "media": "m_clip",
+     "start": 3,
+     "dur": 3.5,
+     "in": 0.5,
+     "loop": false,
+     "x": 0,
+     "y": 0,
+     "w": 960,
+     "h": 540,
+     "opacity": 1,
+     "scale": 1,
+     "rotate": 0,
+     "fit": "cover",
+     "space": "overlay",
+     "volume": 1,
+     "keys": []
+    }
+   ]
+  },
+  {
+   "id": "t_audio",
+   "name": "Audio 1",
+   "type": "audio",
+   "muted": false,
+   "hidden": false,
+   "clips": [
+    {
+     "id": "c_song",
+     "kind": "media",
+     "media": "m_song",
+     "start": 0,
+     "dur": 6,
+     "in": 0,
+     "loop": false,
+     "volume": 0.8,
+     "keys": [
+      {
+       "t": 5,
+       "volume": 0.8
+      },
+      {
+       "t": 6,
+       "volume": 0
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "links": [
+  {
+   "id": "l1",
+   "from": "c_photo",
+   "to": "c_clip",
+   "type": "crossfade",
+   "dur": 1
+  }
+ ],
+ "scene": {
+  "light": [
+   0.4,
+   0.8,
+   1
+  ],
+  "background": null,
+  "camera": {
+   "position": [
+    0,
+    0.3,
+    4
+   ],
+   "target": [
+    0,
+    0,
+    0
+   ],
+   "fov": 50,
+   "keys": [
+    {
+     "t": 4,
+     "ease": "inOut",
+     "position": [
+      1.5,
+      0.6,
+      3.5
+     ]
+    }
+   ]
+  },
+  "objects": [
+   {
+    "id": "o_gem",
+    "name": "gem",
+    "mesh": "m_gem",
+    "map": null,
+    "color": "#ffffff",
+    "unlit": false,
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "scale": 1,
+    "opacity": 1,
+    "keys": [
+     {
+      "t": 6,
+      "ease": "linear",
+      "rotation": [
+       0,
+       360,
+       0
+      ]
+     }
+    ]
+   },
+   {
+    "id": "o_tv",
+    "name": "TV",
+    "mesh": "plane",
+    "map": "m_anim",
+    "color": "#ffffff",
+    "unlit": true,
+    "position": [
+     1.6,
+     0.4,
+     -1
+    ],
+    "rotation": [
+     0,
+     -20,
+     0
+    ],
+    "scale": 1.5,
+    "opacity": 1,
+    "keys": []
+   }
+  ]
+ },
+ "created": 1765700000000,
+ "modified": 1765700000000
+}

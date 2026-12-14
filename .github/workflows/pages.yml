@@ -2,6 +2,7 @@
 #   /            the demo gallery (dist/spark-demo.html)
 #   /spark.min.js the library, for <script src="https://hotspoons.github.io/spark/spark.min.js">
 #   /editor/      the Spark Editor (dist/editor/index.html, self-contained)
+#   /media/       the sample media (used by the agent skill's examples)
 name: Pages
 
 on:
@@ -40,6 +41,7 @@ jobs:
           mkdir -p _site
           cp dist/spark-demo.html _site/index.html
           cp dist/spark.min.js _site/spark.min.js
+          mkdir -p _site/media && cp assets/*.png assets/*.gif assets/*.mp4 assets/*.mp3 assets/*.glb _site/media/
           mkdir -p _site/editor
           cp dist/editor/index.html _site/editor/index.html
           touch _site/.nojekyll

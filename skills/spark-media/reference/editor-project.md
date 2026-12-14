@@ -1,0 +1,92 @@
+# Spark Editor projects
+
+Write a **project** instead of (or as well as) a manifest when a person should keep editing your work in the
+Spark Editor (https://hotspoons.github.io/spark/editor/). They open it with **Project > Open project file**,
+and it lands in their browser's storage with the media included.
+
+```sh
+node scripts/spark.mjs project my.project.json -o my.spark-project.json   # embeds each media "file" as data
+node scripts/spark.mjs compile my.project.json -o my.spark.json           # the manifest the editor would export
+node scripts/spark.mjs pack my.spark.json -o my.html                      # then one self-contained page
+```
+
+## Format (`"format": "spark-editor/1"`)
+
+```jsonc
+{
+  "format": "spark-editor/1",
+  "id": "p_demo1",                        // any unique string. Opening a file with the same id replaces that project.
+  "title": "My spark",
+  "size": [960, 540], "duration": 10, "background": "#000000", "loop": true,
+  "controls": { "fullscreen": true, "volume": true, "navigate": false },
+  "media": [                              // the library
+    { "id": "m_photo", "name": "photo.jpg", "type": "image", "file": "media/photo.jpg", "width": 1280, "height": 720 },
+    { "id": "m_clip",  "name": "clip.mp4",  "type": "video", "file": "media/clip.mp4",  "width": 480, "height": 270, "duration": 5 },
+    { "id": "m_anim",  "name": "loop.gif",  "type": "gif",   "file": "media/loop.gif",  "width": 200, "height": 113, "duration": 2 },
+    { "id": "m_song",  "name": "song.mp3",  "type": "audio", "file": "media/song.mp3",  "duration": 6 },
+    { "id": "m_gem",   "name": "gem.glb",   "type": "model", "file": "media/gem.glb" }
+  ],
+  "tracks": [                             // top of the list draws on top
+    { "id": "t_titles", "name": "Titles", "type": "visual", "muted": false, "hidden": false, "clips": [
+      { "id": "c_title", "kind": "text", "text": "Hello", "start": 0.5, "dur": 3, "in": 0, "loop": false,
+        "x": 96, "y": 216, "w": 768, "h": 108, "opacity": 1, "scale": 1, "rotate": 0, "fit": "contain", "space": "overlay",
+        "style": { "size": 56, "color": "#ffffff", "weight": 800, "align": "center", "background": "", "shadow": true },
+        "keys": [ { "t": 2, "ease": "outBack", "y": 60, "scale": 1.4 } ] } ] },
+    { "id": "t_video", "name": "Video 1", "type": "visual", "muted": false, "hidden": false, "clips": [
+      { "id": "c_photo", "kind": "media", "media": "m_photo", "start": 0, "dur": 3, "in": 0, "loop": false,
+        "x": 0, "y": 0, "w": 960, "h": 540, "opacity": 1, "scale": 1, "rotate": 0, "fit": "cover", "space": "overlay", "volume": 1, "keys": [] },
+      { "id": "c_clip", "kind": "media", "media": "m_clip", "start": 3, "dur": 3.5, "in": 0.5, "loop": false,
+        "x": 0, "y": 0, "w": 960, "h": 540, "opacity": 1, "scale": 1, "rotate": 0, "fit": "cover", "space": "overlay", "volume": 1, "keys": [] } ] },
+    { "id": "t_audio", "name": "Audio 1", "type": "audio", "muted": false, "hidden": false, "clips": [
+      { "id": "c_song", "kind": "media", "media": "m_song", "start": 0, "dur": 6, "in": 0, "loop": false, "volume": 0.8,
+        "keys": [ { "t": 5, "volume": 0.8 }, { "t": 6, "volume": 0 } ] } ] }
+  ],
+  "links": [ { "id": "l1", "from": "c_photo", "to": "c_clip", "type": "crossfade", "dur": 1 } ],
+  "scene": {
+    "light": [0.4, 0.8, 1], "background": null,
+    "camera": { "position": [0, 0.3, 4], "target": [0, 0, 0], "fov": 50,
+                "keys": [ { "t": 4, "ease": "inOut", "position": [1.5, 0.6, 3.5] } ] },
+    "objects": [
+      { "id": "o_gem", "name": "gem", "mesh": "m_gem", "map": null, "color": "#ffffff", "unlit": false,
+        "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": 1, "opacity": 1,
+        "keys": [ { "t": 6, "ease": "linear", "rotation": [0, 360, 0] } ] },
+      { "id": "o_tv", "name": "TV", "mesh": "plane", "map": "m_anim", "color": "#ffffff", "unlit": true,
+        "position": [1.6, 0.4, -1], "rotation": [0, -20, 0], "scale": 1.5, "opacity": 1, "keys": [] }
+    ] },
+  "created": 1765700000000, "modified": 1765700000000
+}
+```
+
+## Semantics (what the editor and `compile` do)
+
+- **media:**
+  - `type` is `image`, `gif`, `video`, `audio` or `model` (GIFs are their own type here).
+  - `duration` (seconds) is needed for video, GIF and audio. It limits trims and drives the timeline.
+  - `width` and `height` are used when placing clips.
+  - `file` is a path relative to the project file. `spark.mjs project` replaces it with embedded data.
+  - `thumb` (a small JPEG data URI) and `peaks` (200 numbers from 0 to 1, for audio waveforms) are optional
+    niceties the editor makes on import.
+- **clips:**
+  - `start` and `dur` are timeline seconds. `in` is the trim in-point within the file (video, GIF, audio).
+  - `dur ≤ media.duration − in` unless `loop` is set.
+  - Text clips have `kind: "text"`, `text` and `style`.
+  - Audio clips need only `start`, `dur`, `in`, `loop`, `volume` and `keys`.
+- **keys:**
+  - `t` is relative to the clip's start (absolute for objects and the camera). Each key holds only the
+    props it changes, plus an optional `ease`.
+  - Keyable props: clips `x y w h opacity scale rotate` (audio clips: `volume`), objects
+    `position rotation scale color opacity`, and the camera `position target fov`.
+- **objects:**
+  - `mesh` is `box`, `sphere`, `plane` or a model media id. `map` is an image, GIF or video media id, or null.
+  - `rotation` is in **degrees** here; `compile` converts it to radians.
+  - `scale` is a single number in projects (the editor's inspector edits one value). Use a manifest for
+    non-uniform scale.
+- **links:**
+  - `from` and `to` are clip ids of the same kind (visual or audio). `type` is `crossfade`, `slide`, `zoom` or `cut`.
+  - They run at the `to` clip's start for `dur` seconds (see the transitions recipe).
+- **space:** a visual clip with `space: "world"` (and an optional `depth`) is pinned into the scene.
+  This needs at least one object.
+- **ids:** any unique strings. The editor uses short random ids such as `c3k9x2a`.
+
+The editor checks nothing more than this, so keep ids consistent: every clip's `media`, every object's
+`mesh` or `map`, and every link's `from` and `to` must exist.
