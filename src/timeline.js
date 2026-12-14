@@ -39,7 +39,8 @@ export function evaluate(base, events, T, prep = (v) => v) {
   const media = {};
   for (const e of events) {
     if (e.at > T) break;
-    if (e.do === "play") { media[e.target] = e.at; continue; }
+    // play: { at, target, from } starts the media `from` seconds in (a trimmed clip's in-point).
+    if (e.do === "play") { media[e.target] = e.at - (+e.from || 0); continue; }
     if (e.do === "stop") { media[e.target] = null; continue; }
     const s = state[e.target];
     if (!s) continue;

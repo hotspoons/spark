@@ -12,6 +12,10 @@ const EXT = [
 ];
 export const guessType = (src) => (EXT.find(([re]) => re.test(src)) || [, null])[1];
 
+// Decoded GIFs and parsed models are kept per source, so rebuilding a player doesn't redo the work.
+const decoded = new Map();
+const once = (key, make) => (decoded.has(key) ? decoded.get(key) : (decoded.set(key, make()), decoded.get(key)));
+
 export async function loadBinary(src) {
   const m = /^data:[^,]*?(;base64)?,(.*)$/s.exec(src);
   if (m) {
@@ -52,7 +56,7 @@ export function resolveAssets(manifest, host, base) {
     if (!s.src) continue;
     const tag = s.fallback?.tagName;
     const type = s.type || guessType(s.src) || { IMG: "image", VIDEO: "video", AUDIO: "audio" }[tag] || "image";
-    const a = { id, type, src: s.src, loop: !!s.loop, volume: s.volume ?? 1, muted: !!s.muted, animated: /^data:image\/gif|\.gif(\?|#|$)/i.test(s.src) };
+    const a = { id, type, src: s.src, loop: !!s.loop, volume: s.volume ?? 1, muted: !!s.muted, animated: s.animated ?? /^data:image\/gif|\.gif(\?|#|$)/i.test(s.src) };
     if (type === "image" && a.animated) animateGIF(a, s.src);
     else if (type === "image") { a.el = new Image(); a.el.decoding = "async"; }
     if (type === "video" || type === "audio") {
@@ -65,7 +69,7 @@ export function resolveAssets(manifest, host, base) {
     if (a.el && !a.gif) a.el.src = s.src;
     if (type === "model") {
       let p;
-      a.load = () => (p ||= loadBinary(s.src).then((b) => parseGLB(b, { normalize: s.normalize !== false })));
+      a.load = () => (p ||= once(`glb:${s.normalize !== false}:${s.src}`, () => loadBinary(s.src).then((b) => parseGLB(b, { normalize: s.normalize !== false }))));
     }
     assets[id] = a;
   }
@@ -85,11 +89,10 @@ function animateGIF(a, src) {
     a.gif.version++;
   };
   still.src = src;
-  loadBinary(src)
-    .then((buf) => {
-      const g = decodeGIF(buf);
+  once("gif:" + src, () => loadBinary(src).then(decodeGIF))
+    .then((g) => {
       Object.assign(c, { width: g.width, height: g.height });
-      Object.assign(a.gif, g);
+      Object.assign(a.gif, g, { frame: -1 });
       a.seek(a.gif.pending || 0);
     })
     .catch((e) => console.warn("spark: GIF stays still:", e.message));

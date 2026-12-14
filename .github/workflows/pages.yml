@@ -1,6 +1,7 @@
 # Builds the library and the demo gallery, then publishes them to GitHub Pages:
 #   /            the demo gallery (dist/spark-demo.html)
 #   /spark.min.js the library, for <script src="https://hotspoons.github.io/spark/spark.min.js">
+#   /editor/      the Spark Editor (dist/editor/index.html, self-contained)
 name: Pages
 
 on:
@@ -39,6 +40,8 @@ jobs:
           mkdir -p _site
           cp dist/spark-demo.html _site/index.html
           cp dist/spark.min.js _site/spark.min.js
+          mkdir -p _site/editor
+          cp dist/editor/index.html _site/editor/index.html
           touch _site/.nojekyll
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

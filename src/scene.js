@@ -37,6 +37,12 @@ export class Scene {
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
   }
 
+  // Free the GL context now rather than whenever the browser gets round to it (hosts like the editor
+  // rebuild players often, and browsers cap live contexts).
+  dispose() {
+    this.gl.getExtension("WEBGL_lose_context")?.loseContext();
+  }
+
   upload(parts) {
     const gl = this.gl;
     return parts.map(({ data, color }) => {

@@ -6,7 +6,7 @@
 //   <a href="https://example.com/page#spark=BASE64URL_MANIFEST">a link anyone can paste</a>
 import { Player } from "./player.js";
 
-export const VERSION = "0.1.0";
+export const VERSION = "0.5.0";
 const MIME = "application/spark+json";
 const SELECTOR = '[data-spark], a[href*="#spark="]';
 

@@ -66,3 +66,28 @@ html = inlineAssets(html)
 writeFileSync(here("dist/spark-demo.html"), html);
 
 console.log(`spark.min.js ${(js.length / 1024).toFixed(1)} KB · spark-demo.html ${(html.length / 1024).toFixed(0)} KB`);
+
+// ---------- Spark Editor: dist/editor/index.html, one self-contained file (Lit, the Spark runtime,
+// fonts and sample media all inlined, so it deploys anywhere and runs offline).
+writeFileSync(here("editor/src/spark-runtime.gen.js"), `export default ${JSON.stringify(js)};\n`);
+const SAMPLES = ["poster.png", "loop.gif", "clip.mp4", "jingle.mp3", "crystal.glb"];
+writeFileSync(here("editor/src/samples.gen.js"),
+  `export const SAMPLES = ${JSON.stringify(SAMPLES.map((f) => [f, `data:${MIME[f.split(".").pop()]};base64,${readFileSync(here("assets/" + f)).toString("base64")}`]))};\n`);
+mkdirSync(here("dist/editor"), { recursive: true });
+const ed = await build({
+  entryPoints: [here("editor/src/main.js").pathname],
+  bundle: true,
+  minify: true,
+  format: "iife",
+  target: "es2022",
+  write: false,
+  legalComments: "eof",
+  logOverride: { "duplicate-object-key": "silent" },
+  banner: { js: `/*! Spark Editor v${version} | includes Lit (BSD-3-Clause) and widgets from Foyer Studio (Apache-2.0) */` },
+});
+const edJs = ed.outputFiles[0].text;
+const edHtml = read("editor/index.src.html")
+  .replace(/\{\{font:([\w.-]+)\}\}/g, (_, f) => `data:font/woff2;base64,${readFileSync(here("editor/fonts/" + f)).toString("base64")}`)
+  .replace("<!--EDITOR-JS-->", () => `<script>${edJs.replace(/<\/script/gi, "<\\/script")}</script>`);
+writeFileSync(here("dist/editor/index.html"), edHtml);
+console.log(`editor/index.html ${(edHtml.length / 1024).toFixed(0)} KB (script ${(edJs.length / 1024).toFixed(0)} KB)`);

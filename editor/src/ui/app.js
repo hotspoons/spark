@@ -1,0 +1,186 @@
+// <spark-editor>: the app shell. Top bar with project/import/export menus, then palette | preview |
+// inspector, then the transport and the timeline (resizable). Also owns keyboard shortcuts and
+// file drag-and-drop anywhere in the window.
+import { LitElement, html, css } from "lit";
+import { store } from "../store.js";
+import * as db from "../db.js";
+import * as act from "../actions.js";
+import { icon } from "../foyer/icons.js";
+import { showContextMenu } from "../foyer/context-menu.js";
+import { toast } from "../foyer/toast.js";
+import { base } from "./styles.js";
+import "./palette.js";
+import "./preview.js";
+import "./inspector.js";
+import "./transport.js";
+import "./timeline.js";
+import "./projects-dialog.js";
+
+const typing = (e) => e.composedPath().some((n) => n.tagName === "INPUT" || n.tagName === "TEXTAREA" || n.tagName === "SELECT" || n.isContentEditable);
+const mod = navigator.platform?.startsWith("Mac") ? "⌘" : "Ctrl+";
+
+class SparkEditor extends LitElement {
+  static properties = { _timelineH: { state: true }, _dropping: { state: true }, _persistent: { state: true } };
+
+  static styles = [
+    base,
+    css`
+      :host { display: grid; grid-template-rows: 46px minmax(0, 1fr) 6px auto auto; height: 100%; overflow: hidden; background: var(--color-surface); }
+      header {
+        display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--color-border);
+        background: linear-gradient(180deg, var(--color-surface-elevated), var(--color-surface));
+      }
+      .logo { display: flex; align-items: center; gap: 7px; font-weight: 600; font-size: 15px; letter-spacing: -.2px; margin-right: 6px; white-space: nowrap; }
+      .logo b { color: #ffb347; font-size: 18px; }
+      .title { width: 220px; background: transparent; border-color: transparent; font-size: 13px; font-weight: 600; }
+      .title:hover { border-color: var(--color-border); }
+      .grow { flex: 1; }
+      .chip { font-size: 11px; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--color-border); color: var(--color-text-muted); white-space: nowrap; }
+      .chip.warn { color: var(--color-warning); border-color: color-mix(in oklab, var(--color-warning) 60%, transparent); }
+      .main { display: grid; grid-template-columns: 250px minmax(0, 1fr) 300px; min-height: 0; }
+      se-palette { border-right: 1px solid var(--color-border); min-height: 0; }
+      se-inspector { border-left: 1px solid var(--color-border); min-height: 0; }
+      .split { cursor: ns-resize; background: var(--color-surface-elevated); border-top: 1px solid var(--color-border); }
+      .split:hover { background: color-mix(in oklab, var(--color-accent) 40%, var(--color-surface-elevated)); }
+      se-timeline { min-height: 120px; }
+      .drop {
+        position: fixed; inset: 10px; border: 2px dashed var(--color-accent); border-radius: 14px; z-index: 4000;
+        background: color-mix(in oklab, var(--color-accent) 14%, transparent); display: grid; place-items: center;
+        font-size: 18px; font-weight: 600; pointer-events: none;
+      }
+      input[type="file"] { display: none; }
+    `,
+  ];
+
+  constructor() {
+    super();
+    this._timelineH = Math.round(window.innerHeight * 0.36);
+    this._persistent = true;
+    store.addEventListener("change", (e) => (e.detail === "project" || e.detail === "saved") && this.requestUpdate());
+  }
+
+  async connectedCallback() {
+    super.connectedCallback();
+    window.addEventListener("keydown", (this._onKey = (e) => this.onKey(e)));
+    window.addEventListener("dragover", (this._onDragOver = (e) => this.onDragOver(e)));
+    window.addEventListener("dragleave", (this._onDragLeave = (e) => !e.relatedTarget && (this._dropping = false)));
+    window.addEventListener("drop", (this._onDrop = (e) => this.onDrop(e)));
+    await act.restoreLast();
+    this._persistent = db.persistent;
+    if (!db.persistent) toast("Browser storage isn't available here, so work lasts this session only. Save a project file to keep it.", { tone: "warn", ttl: 8000 });
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    window.removeEventListener("keydown", this._onKey);
+    window.removeEventListener("dragover", this._onDragOver);
+    window.removeEventListener("dragleave", this._onDragLeave);
+    window.removeEventListener("drop", this._onDrop);
+  }
+
+  // Files from the desktop: import into the palette (a project file opens instead).
+  onDragOver(e) {
+    if (![...e.dataTransfer.types].includes("Files")) return;
+    e.preventDefault();
+    this._dropping = true;
+  }
+  onDrop(e) {
+    this._dropping = false;
+    const files = [...(e.dataTransfer?.files || [])];
+    if (!files.length || e.defaultPrevented) return;
+    e.preventDefault();
+    const proj = files.find((f) => f.name.endsWith(".spark-project.json"));
+    if (proj) return act.openProjectFile(proj);
+    act.importFiles(files);
+  }
+
+  onKey(e) {
+    if (typing(e)) return;
+    const k = e.key, cmd = e.metaKey || e.ctrlKey;
+    const run = (fn) => (e.preventDefault(), fn());
+    if (cmd && k.toLowerCase() === "z") return run(() => (e.shiftKey ? store.redo() : store.undo()));
+    if (cmd && k.toLowerCase() === "y") return run(() => store.redo());
+    if (cmd && k.toLowerCase() === "d") return run(act.duplicateSelection);
+    if (cmd && k.toLowerCase() === "s") return run(() => act.saveProjectFile());
+    if (cmd || e.altKey) return;
+    if (k === " ") return run(() => this.preview.toggle());
+    if (k === "Delete" || k === "Backspace") return run(act.deleteSelection);
+    if (k === "s" || k === "S") return run(act.splitAtPlayhead);
+    if (k === "k" || k === "K") return run(act.addKeyframe);
+    if (k === "Home") return run(() => store.seek(0));
+    if (k === "End") return run(() => store.seek(store.project.duration));
+    if (k === "ArrowLeft" || k === "ArrowRight") return run(() => (store.selection?.kind === "clip" ? act.nudge(k === "ArrowLeft" ? -1 : 1, e.shiftKey) : store.seek(store.time + (k === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 1 : 1 / 30))));
+    if (k === "=" || k === "+" || k === "-") return run(() => this.timeline.zoomBy(k === "-" ? 1 / 1.25 : 1.25));
+    if (k === "Escape") return store.select(null);
+  }
+
+  get preview() { return this.renderRoot.querySelector("se-preview"); }
+  get timeline() { return this.renderRoot.querySelector("se-timeline"); }
+
+  menu(e, items) {
+    const r = e.currentTarget.getBoundingClientRect();
+    showContextMenu({ clientX: r.left, clientY: r.bottom + 4 }, items);
+  }
+
+  projectMenu(e) {
+    this.menu(e, [
+      { label: "New project", icon: "plus", action: () => act.newProjectAction() },
+      { label: "Open project…", icon: "folder-open", action: () => this.renderRoot.querySelector("se-projects").open() },
+      { separator: true },
+      { label: "Save project file", icon: "arrow-down-tray", shortcut: `${mod}S`, action: () => act.saveProjectFile() },
+      { label: "Open project file…", icon: "arrow-up-tray", action: () => this.renderRoot.querySelector("#projfile").click() },
+      { separator: true },
+      { label: "Project settings", icon: "cog-6-tooth", action: () => store.select({ kind: "project" }) },
+    ]);
+  }
+
+  exportMenu(e) {
+    this.menu(e, [
+      { heading: "Export" },
+      { label: "Self-contained HTML page", icon: "globe-alt", action: () => act.exportHtml() },
+      { label: "Spark manifest (.spark.json)", icon: "document-text", action: () => act.exportManifest() },
+    ]);
+  }
+
+  startSplit(e) {
+    const y0 = e.clientY, h0 = this._timelineH;
+    const move = (ev) => (this._timelineH = Math.max(140, Math.min(window.innerHeight - 260, h0 - (ev.clientY - y0))));
+    const up = () => (window.removeEventListener("pointermove", move), window.removeEventListener("pointerup", up));
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  }
+
+  render() {
+    const p = store.project;
+    return html`
+      <header>
+        <div class="logo"><b>✦</b> Spark Editor</div>
+        <input class="title" .value=${p.title} aria-label="Project title"
+          @change=${(e) => store.update((d) => (d.title = e.target.value || "Untitled spark"))}>
+        <button class="btn ghost" @click=${this.projectMenu}>${icon("folder", 15)} Project ${icon("chevron-down", 12)}</button>
+        <button class="btn ghost" @click=${() => this.renderRoot.querySelector("#media").click()}>${icon("plus", 15)} Import media</button>
+        <button class="btn ghost" @click=${this.exportMenu}>${icon("arrow-up-tray", 15)} Export ${icon("chevron-down", 12)}</button>
+        <span class="sep"></span>
+        <button class="btn icon ghost" title="Undo (${mod}Z)" ?disabled=${!store.past.length} @click=${() => store.undo()}>${icon("arrow-uturn-left", 16)}</button>
+        <button class="btn icon ghost" title="Redo (${mod}⇧Z)" ?disabled=${!store.future.length} @click=${() => store.redo()}>${icon("arrow-uturn-right", 16)}</button>
+        <span class="grow"></span>
+        <span class="chip ${this._persistent ? "" : "warn"}" title=${this._persistent ? "Projects and media are kept in this browser (IndexedDB)" : "No browser storage here: save a project file to keep your work"}>
+          ${this._persistent ? (store.saved ? "Saved in this browser" : "Saving…") : "Not saved: storage unavailable"}
+        </span>
+        <input id="media" type="file" multiple accept="image/*,video/*,audio/*,.glb,.gif" @change=${(e) => (act.importFiles([...e.target.files]), (e.target.value = ""))}>
+        <input id="projfile" type="file" accept=".json" @change=${(e) => (e.target.files[0] && act.openProjectFile(e.target.files[0]), (e.target.value = ""))}>
+      </header>
+      <div class="main">
+        <se-palette></se-palette>
+        <se-preview></se-preview>
+        <se-inspector></se-inspector>
+      </div>
+      <div class="split" @pointerdown=${this.startSplit} title="Drag to resize the timeline"></div>
+      <se-transport .editor=${this}></se-transport>
+      <se-timeline style="height:${this._timelineH}px"></se-timeline>
+      <se-projects></se-projects>
+      ${this._dropping ? html`<div class="drop">Drop images, GIFs, video, audio or GLB models to import them</div>` : ""}
+    `;
+  }
+}
+customElements.define("spark-editor", SparkEditor);

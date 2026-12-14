@@ -1,0 +1,276 @@
+// <se-inspector>: properties of the selection (project, track, clip, link, 3-D object, camera). With a
+// keyframe selected, the animatable fields edit that keyframe instead of the base values. Number fields
+// are Foyer Studio's drag-to-scrub <foyer-number> (double-click to type).
+import { LitElement, html, css } from "lit";
+import { store } from "../store.js";
+import * as act from "../actions.js";
+import { index, valuesAt, maxDur, CLIP_KEYS, AUDIO_KEYS, OBJECT_KEYS, CAMERA_KEYS, TRANSITIONS, EASES, PRIMITIVES } from "../project.js";
+import { icon } from "../foyer/icons.js";
+import "../foyer/number-scrub.js";
+import { base } from "./styles.js";
+
+const SIZES = [["16:9", 960, 540], ["16:9 HD", 1280, 720], ["1:1", 720, 720], ["9:16", 540, 960], ["4:3", 800, 600], ["21:9", 1260, 540]];
+
+class Inspector extends LitElement {
+  static styles = [
+    base,
+    css`
+      :host { display: flex; flex-direction: column; background: var(--color-surface); overflow: hidden; }
+      .scroll { overflow: auto; flex: 1; padding: 4px 0 20px; }
+      section { padding: 10px 12px; border-bottom: 1px solid color-mix(in oklab, var(--color-border) 45%, transparent); display: flex; flex-direction: column; gap: 8px; }
+      h4 { margin: 0; font-size: 10px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--color-text-muted); display: flex; align-items: center; gap: 6px; }
+      h4 .grow { flex: 1; }
+      .f { display: grid; grid-template-columns: 78px 1fr; align-items: center; gap: 8px; min-height: 26px; }
+      .f > label { font-size: 11px; color: var(--color-text-muted); }
+      .fv { display: flex; flex-direction: column; gap: 4px; }
+      .fv > label { font-size: 11px; color: var(--color-text-muted); }
+      .two { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+      .three { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; }
+      foyer-number { width: 100%; }
+      .ax { display: flex; align-items: center; gap: 3px; font-size: 9px; color: var(--color-text-muted); }
+      .ax foyer-number { flex: 1; min-width: 0; }
+      .row { display: flex; align-items: center; gap: 6px; }
+      .check { display: flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer; }
+      textarea { width: 100%; min-height: 56px; resize: vertical; }
+      select, input[type="text"] { width: 100%; }
+      .title { display: flex; align-items: center; gap: 8px; padding: 12px; border-bottom: 1px solid var(--color-border); }
+      .title .t { flex: 1; min-width: 0; }
+      .title .n { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .title .k { font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: var(--color-text-muted); }
+      .banner { margin: 10px 12px 0; padding: 8px 10px; border-radius: var(--radius-md); font-size: 11px; display: flex; align-items: center; gap: 8px;
+        background: color-mix(in oklab, var(--color-warning) 16%, transparent); border: 1px solid color-mix(in oklab, var(--color-warning) 50%, transparent); }
+      .banner .grow { flex: 1; }
+      .keys { display: flex; flex-direction: column; gap: 4px; }
+      .key { display: grid; grid-template-columns: 14px 1fr 92px 24px; align-items: center; gap: 6px; padding: 3px 4px; border-radius: 4px; cursor: pointer; font-size: 11px; }
+      .key:hover { background: color-mix(in oklab, var(--color-text) 6%, transparent); }
+      .key.sel { background: color-mix(in oklab, var(--color-warning) 18%, transparent); }
+      .key .d { width: 9px; height: 9px; transform: rotate(45deg); background: var(--color-warning); }
+      .key select { font-size: 11px; padding: 2px 4px; }
+      .hint { font-size: 11px; color: var(--color-text-muted); line-height: 1.45; }
+      .empty { padding: 30px 16px; text-align: center; color: var(--color-text-muted); }
+    `,
+  ];
+
+  constructor() {
+    super();
+    store.addEventListener("change", (e) => e.detail !== "time" && e.detail !== "saved" && this.requestUpdate());
+  }
+
+  // ---------- writing: scrubs preview transiently and commit one undo step
+  live(fn, commit) {
+    if (!this._from) this._from = store.snapshot();
+    store.update(fn, { transient: true });
+    if (commit) this.commit();
+  }
+  commit() {
+    if (this._from && this._from !== store.snapshot()) store.update(() => {}, { from: this._from });
+    this._from = null;
+  }
+  set(fn) {
+    store.update(fn);
+  }
+
+  num(label, value, write, o = {}) {
+    return html`<div class="f"><label>${label}</label>${this.scrub(value, write, o)}</div>`;
+  }
+  scrub(value, write, { step = 1, min, max, precision = 0, unit = "" } = {}) {
+    return html`<foyer-number .value=${+(+value || 0).toFixed(Math.max(precision, 3))} .step=${step} .min=${min ?? -1e9} .max=${max ?? 1e9} .precision=${precision} .unit=${unit}
+      @input=${(e) => this.live((p) => write(p, e.detail.value))} @change=${(e) => this.live((p) => write(p, e.detail.value), true)}></foyer-number>`;
+  }
+  vec(label, v, write, o = {}) {
+    return html`<div class="fv"><label>${label}</label><div class="three">
+      ${["x", "y", "z"].map((a, i) => html`<div class="ax">${a}${this.scrub(v[i], (p, val) => write(p, i, val), o)}</div>`)}</div></div>`;
+  }
+  sel(label, value, options, write) {
+    return html`<div class="f"><label>${label}</label><select @change=${(e) => this.set((p) => write(p, e.target.value))}>
+      ${options.map(([v, l]) => html`<option value=${v} ?selected=${v === value}>${l}</option>`)}</select></div>`;
+  }
+  check(label, on, write) {
+    return html`<label class="check"><input type="checkbox" .checked=${!!on} @change=${(e) => this.set((p) => write(p, e.target.checked))}> ${label}</label>`;
+  }
+  color(label, value, write) {
+    return html`<div class="f"><label>${label}</label><div class="row"><input type="color" .value=${value || "#ffffff"}
+      @input=${(e) => this.live((p) => write(p, e.target.value))} @change=${(e) => this.live((p) => write(p, e.target.value), true)}><span class="mono muted" style="font-size:11px">${value}</span></div></div>`;
+  }
+
+  // ---------- keyframes (shared by clips, objects and the camera)
+  keys(ent, sel, offset, getEnt) {
+    const s = store.selection;
+    return html`<section>
+      <h4>◆ Keyframes <span class="grow"></span><button class="btn" style="height:24px" @click=${act.addKeyframe}>${icon("plus", 12)} At playhead</button></h4>
+      ${ent.keys.length ? html`<div class="keys">${ent.keys.map((k, i) => html`
+        <div class="key ${s.key === i ? "sel" : ""}" @click=${() => (store.select({ ...sel, key: i }), store.seek(offset + k.t))}>
+          <span class="d"></span><span class="mono">${(offset + k.t).toFixed(2)}s</span>
+          <select title="Easing into this keyframe" @click=${(e) => e.stopPropagation()} @change=${(e) => this.set((p) => (getEnt(p).keys[i].ease = e.target.value))}>
+            ${EASES.map((x) => html`<option ?selected=${(k.ease || "inOut") === x}>${x}</option>`)}</select>
+          <button class="btn icon ghost danger" style="width:22px;height:22px" title="Delete keyframe" @click=${(e) => (e.stopPropagation(), this.set((p) => getEnt(p).keys.splice(i, 1)), store.select(sel))}>${icon("x-mark", 12)}</button>
+        </div>`)}</div>`
+      : html`<div class="hint">Move the playhead, press <b>K</b> (or the button) to key the current values, then change them. The spark tweens between keyframes.</div>`}
+    </section>`;
+  }
+
+  banner(ent, offset) {
+    const s = store.selection;
+    if (s.key == null || !ent.keys[s.key]) return "";
+    return html`<div class="banner">◆ <span class="grow">Editing the keyframe at <b>${(offset + ent.keys[s.key].t).toFixed(2)}s</b></span>
+      <button class="btn" style="height:22px" @click=${() => store.select({ kind: s.kind, id: s.id })}>Done</button></div>`;
+  }
+
+  // Values to show and a writer that targets the selected keyframe or the base values.
+  target(ent, props, getEnt) {
+    const s = store.selection, key = s.key != null ? ent.keys[s.key] : null;
+    const v = key ? valuesAt(ent, ent.keys, key.t, props) : ent;
+    const w = (fn) => (p, val) => { const e = getEnt(p), t = key ? e.keys[s.key] : e; fn(t, val, e); };
+    return { v, w };
+  }
+
+  // ---------- panels
+  project() {
+    const p = store.project, size = SIZES.find(([, w, h]) => w === p.size[0] && h === p.size[1]);
+    return html`
+      <div class="title">${icon("cog-6-tooth", 18)}<div class="t"><div class="n">${p.title}</div><div class="k">Project</div></div></div>
+      <section>
+        <h4>Stage</h4>
+        ${this.sel("Size", size ? size[0] : "custom", [...SIZES.map(([n, w, h]) => [n, `${n} · ${w}×${h}`]), ...(size ? [] : [["custom", `Custom · ${p.size[0]}×${p.size[1]}`]])],
+          (d, v) => { const s = SIZES.find(([n]) => n === v); if (s) d.size = [s[1], s[2]]; })}
+        <div class="two">${this.scrub(p.size[0], (d, v) => (d.size[0] = Math.round(Math.max(64, v))), { unit: "w" })}${this.scrub(p.size[1], (d, v) => (d.size[1] = Math.round(Math.max(64, v))), { unit: "h" })}</div>
+        <div class="f"><label>Length</label><div class="row">${this.scrub(p.duration, (d, v) => (d.duration = Math.max(0.5, v)), { step: 0.1, precision: 1, unit: "s", min: 0.5 })}
+          <button class="btn" style="height:24px" title="Set the length to where the last clip ends" @click=${act.fitDuration}>Fit</button></div></div>
+        ${this.color("Background", p.background, (d, v) => (d.background = v))}
+        ${this.check("Loop when it reaches the end", p.loop, (d, v) => (d.loop = v))}
+      </section>
+      <section>
+        <h4>Viewer controls</h4>
+        ${this.check("Full-screen button", p.controls.fullscreen, (d, v) => (d.controls.fullscreen = v))}
+        ${this.check("Mute and volume", p.controls.volume, (d, v) => (d.controls.volume = v))}
+        ${this.check("Explore the 3-D scene (walk around)", p.controls.navigate, (d, v) => (d.controls.navigate = v))}
+      </section>
+      <section><div class="hint">Select a clip, transition, track, 3-D object or the camera to edit it. Space plays, S splits, K adds a keyframe, Del deletes, Ctrl/⌘+Z undoes.</div></section>`;
+  }
+
+  track(t) {
+    const g = (p) => p.tracks.find((x) => x.id === t.id);
+    return html`
+      <div class="title">${icon(t.type === "audio" ? "musical-note" : "computer-desktop", 18)}<div class="t"><div class="n">${t.name}</div><div class="k">${t.type} track · ${t.clips.length} clips</div></div></div>
+      <section>
+        <div class="f"><label>Name</label><input type="text" .value=${t.name} @change=${(e) => this.set((p) => (g(p).name = e.target.value || t.name))}></div>
+        ${t.type === "audio" ? this.check("Muted", t.muted, (p, v) => (g(p).muted = v)) : this.check("Hidden", t.hidden, (p, v) => (g(p).hidden = v))}
+        <div class="hint">${t.type === "audio" ? "Audio tracks hold sound clips." : "Video tracks hold images, GIFs, video and text. Tracks higher in the list draw on top."}</div>
+        <button class="btn danger" @click=${act.deleteSelection}>${icon("trash", 13)} Delete track</button>
+      </section>`;
+  }
+
+  clip(c, t) {
+    const m = c.kind === "media" ? act.mediaById(c.media) : null, g = (p) => index(p).clips.get(c.id), sel = { kind: "clip", id: c.id };
+    const audio = t.type === "audio", timed = m && ["video", "audio", "gif"].includes(m.type);
+    const { v, w } = this.target(c, audio ? AUDIO_KEYS : CLIP_KEYS, g);
+    const name = c.kind === "text" ? "Text" : m?.name || "Missing media";
+    return html`
+      <div class="title">${icon(audio ? "musical-note" : c.kind === "text" ? "pencil-square" : m?.type === "gif" ? "sparkles" : "computer-desktop", 18)}
+        <div class="t"><div class="n">${name}</div><div class="k">${c.kind === "text" ? "text" : m?.type} clip on ${t.name}</div></div>
+        <button class="btn icon ghost danger" title="Delete clip" @click=${act.deleteSelection}>${icon("trash", 15)}</button></div>
+      ${this.banner(c, c.start)}
+      <section>
+        <h4>Timing</h4>
+        ${this.num("Start", c.start, (p, val) => (g(p).start = Math.max(0, val)), { step: 0.05, precision: 2, unit: "s", min: 0 })}
+        ${this.num("Duration", c.dur, (p, val) => (g(p).dur = Math.min(maxDur(g(p), m), Math.max(0.1, val))), { step: 0.05, precision: 2, unit: "s", min: 0.1 })}
+        ${timed ? this.num("Trim in", c.in, (p, val) => { const cl = g(p); cl.in = Math.max(0, Math.min(m.duration - 0.1, val)); cl.dur = Math.min(cl.dur, maxDur(cl, m)); }, { step: 0.05, precision: 2, unit: "s", min: 0 }) : ""}
+        ${timed ? html`<div class="hint">Plays ${c.in.toFixed(2)}s → ${(c.in + c.dur).toFixed(2)}s of ${m.duration.toFixed(2)}s${c.loop ? ", looping" : ""}. Drag a clip's edges to trim it.</div>` : ""}
+        ${m && m.type !== "image" ? this.check("Loop the media", c.loop, (p, val) => (g(p).loop = val)) : ""}
+      </section>
+      ${!audio ? html`<section>
+        <h4>Layout ${c.keys.length && store.selection.key == null ? html`<span class="grow"></span><span style="text-transform:none;letter-spacing:0;font-weight:400">base values</span>` : ""}</h4>
+        <div class="two">${this.scrub(v.x, w((o, val) => (o.x = Math.round(val))), { unit: "x" })}${this.scrub(v.y, w((o, val) => (o.y = Math.round(val))), { unit: "y" })}</div>
+        <div class="two">${this.scrub(v.w, w((o, val) => (o.w = Math.max(4, Math.round(val)))), { unit: "w", min: 4 })}${this.scrub(v.h, w((o, val) => (o.h = Math.max(4, Math.round(val)))), { unit: "h", min: 4 })}</div>
+        ${this.num("Scale", v.scale, w((o, val) => (o.scale = val)), { step: 0.01, precision: 2, min: 0 })}
+        ${this.num("Rotate", v.rotate, w((o, val) => (o.rotate = val)), { step: 1, unit: "°" })}
+        ${this.num("Opacity", v.opacity, w((o, val) => (o.opacity = Math.max(0, Math.min(1, val)))), { step: 0.01, precision: 2, min: 0, max: 1 })}
+        ${m ? this.sel("Fit", c.fit, [["cover", "Cover (crop)"], ["contain", "Contain"], ["fill", "Stretch"]], (p, val) => (g(p).fit = val)) : ""}
+        ${this.sel("Space", c.space, [["overlay", "Overlay: stays on screen"], ["world", "World: pinned in the 3-D scene"]], (p, val) => (g(p).space = val))}
+        ${c.space === "world" ? html`${this.num("Depth", c.depth || 4, (p, val) => (g(p).depth = Math.max(0.1, val)), { step: 0.1, precision: 1 })}
+          ${store.project.scene.objects.length ? "" : html`<div class="hint">World space needs a 3-D scene: add a shape or GLB model.</div>`}` : ""}
+      </section>` : ""}
+      ${c.kind === "text" ? html`<section>
+        <h4>Text</h4>
+        <textarea .value=${c.text} @input=${(e) => this.live((p) => (g(p).text = e.target.value))} @change=${() => this.commit()}></textarea>
+        ${this.num("Size", c.style.size, (p, val) => (g(p).style.size = Math.max(6, Math.round(val))), { unit: "px", min: 6 })}
+        ${this.sel("Weight", String(c.style.weight), [["400", "Regular"], ["600", "Semibold"], ["800", "Bold"]], (p, val) => (g(p).style.weight = +val))}
+        ${this.sel("Align", c.style.align, [["left", "Left"], ["center", "Centre"], ["right", "Right"]], (p, val) => (g(p).style.align = val))}
+        ${this.color("Colour", c.style.color, (p, val) => (g(p).style.color = val))}
+        <div class="f"><label>Backing</label><div class="row"><input type="checkbox" .checked=${!!c.style.background} @change=${(e) => this.set((p) => (g(p).style.background = e.target.checked ? "rgba(0,0,0,.55)" : ""))}>
+          ${c.style.background ? html`<input type="color" .value=${c.style.background.startsWith("#") ? c.style.background : "#000000"} @change=${(e) => this.set((p) => (g(p).style.background = e.target.value))}>` : ""}</div></div>
+        ${this.check("Drop shadow", c.style.shadow !== false, (p, val) => (g(p).style.shadow = val))}
+      </section>` : ""}
+      ${audio || m?.type === "video" ? html`<section><h4>Sound</h4>
+        ${audio ? this.num("Volume", v.volume ?? 1, w((o, val) => (o.volume = Math.max(0, Math.min(1, val)))), { step: 0.01, precision: 2, min: 0, max: 1 })
+          : this.num("Volume", c.volume ?? 1, (p, val) => (g(p).volume = Math.max(0, Math.min(1, val))), { step: 0.01, precision: 2, min: 0, max: 1 })}</section>` : ""}
+      ${this.keys(c, sel, c.start, g)}`;
+  }
+
+  link(l) {
+    const { clips } = index(store.project), a = clips.get(l.from), b = clips.get(l.to), g = (p) => p.links.find((x) => x.id === l.id);
+    const nm = (c) => (c.kind === "text" ? `“${c.text}”` : act.mediaById(c.media)?.name || "clip");
+    return html`
+      <div class="title">${icon("arrow-right", 18)}<div class="t"><div class="n">${nm(a)} → ${nm(b)}</div><div class="k">Transition</div></div>
+        <button class="btn icon ghost danger" title="Remove the transition" @click=${act.deleteSelection}>${icon("trash", 15)}</button></div>
+      <section>
+        ${this.sel("Type", l.type, TRANSITIONS.map((t) => [t, t[0].toUpperCase() + t.slice(1)]), (p, v) => (g(p).type = v))}
+        ${l.type !== "cut" ? this.num("Duration", l.dur, (p, v) => (g(p).dur = Math.max(0.05, v)), { step: 0.05, precision: 2, unit: "s", min: 0.05 }) : ""}
+        <div class="hint">Runs as the second clip starts (at ${b.start.toFixed(2)}s). The first clip stays up until it finishes. Audio links crossfade.</div>
+      </section>`;
+  }
+
+  object(o) {
+    const g = (p) => p.scene.objects.find((x) => x.id === o.id), sel = { kind: "object", id: o.id };
+    const { v, w } = this.target(o, OBJECT_KEYS, g), media = store.project.media;
+    const vw = (k) => (p, i, val) => w((t) => ((t[k] = [...(t[k] || v[k])]), (t[k][i] = val)))(p);
+    return html`
+      <div class="title">${icon("cube", 18)}<div class="t"><div class="n">${o.name}</div><div class="k">3-D object</div></div>
+        <button class="btn icon ghost danger" title="Delete object" @click=${act.deleteSelection}>${icon("trash", 15)}</button></div>
+      ${this.banner(o, 0)}
+      <section>
+        <div class="f"><label>Name</label><input type="text" .value=${o.name} @change=${(e) => this.set((p) => (g(p).name = e.target.value || o.name))}></div>
+        ${this.sel("Shape", o.mesh, [...PRIMITIVES.map((x) => [x, x[0].toUpperCase() + x.slice(1)]), ...media.filter((m) => m.type === "model").map((m) => [m.id, `Model: ${m.name}`])], (p, val) => (g(p).mesh = val))}
+        ${this.sel("Texture", o.map || "", [["", "None"], ...media.filter((m) => ["image", "gif", "video"].includes(m.type)).map((m) => [m.id, `${m.type}: ${m.name}`])], (p, val) => (g(p).map = val || null))}
+        ${this.color("Colour", typeof v.color === "string" ? v.color : "#ffffff", w((t, val) => (t.color = val)))}
+        ${this.check("Unlit (full brightness, good for screens)", o.unlit, (p, val) => (g(p).unlit = val))}
+      </section>
+      <section>
+        <h4>Transform</h4>
+        ${this.vec("Position", v.position, vw("position"), { step: 0.05, precision: 2 })}
+        ${this.vec("Rotation", v.rotation, vw("rotation"), { step: 1, precision: 0, unit: "°" })}
+        ${this.num("Scale", v.scale, w((t, val) => (t.scale = Math.max(0, val))), { step: 0.02, precision: 2, min: 0 })}
+        ${this.num("Opacity", v.opacity, w((t, val) => (t.opacity = Math.max(0, Math.min(1, val)))), { step: 0.01, precision: 2, min: 0, max: 1 })}
+      </section>
+      ${this.keys(o, sel, 0, g)}`;
+  }
+
+  camera() {
+    const cam = store.project.scene.camera, g = (p) => p.scene.camera, sel = { kind: "camera", id: "camera" };
+    const { v, w } = this.target(cam, CAMERA_KEYS, g);
+    const vw = (k) => (p, i, val) => w((t) => ((t[k] = [...(t[k] || v[k])]), (t[k][i] = val)))(p);
+    return html`
+      <div class="title">${icon("computer-desktop", 18)}<div class="t"><div class="n">Camera</div><div class="k">3-D scene</div></div></div>
+      ${this.banner(cam, 0)}
+      <section>
+        ${this.vec("Position", v.position, vw("position"), { step: 0.05, precision: 2 })}
+        ${this.vec("Looks at", v.target, vw("target"), { step: 0.05, precision: 2 })}
+        ${this.num("Field of view", v.fov, w((t, val) => (t.fov = Math.max(10, Math.min(120, val)))), { step: 1, unit: "°", min: 10, max: 120 })}
+        <div class="hint">Key the camera at different times to fly it through the scene. Turn on “Explore” in the project settings to let viewers walk around too.</div>
+      </section>
+      ${this.keys(cam, sel, 0, g)}`;
+  }
+
+  render() {
+    const s = store.selection, p = store.project, { clips, trackOf } = index(p);
+    let body;
+    if (s?.kind === "clip" && clips.has(s.id)) body = this.clip(clips.get(s.id), trackOf.get(s.id));
+    else if (s?.kind === "link" && p.links.some((l) => l.id === s.id)) body = this.link(p.links.find((l) => l.id === s.id));
+    else if (s?.kind === "object" && p.scene.objects.some((o) => o.id === s.id)) body = this.object(p.scene.objects.find((o) => o.id === s.id));
+    else if (s?.kind === "camera") body = this.camera();
+    else if (s?.kind === "track" && p.tracks.some((t) => t.id === s.id)) body = this.track(p.tracks.find((t) => t.id === s.id));
+    else body = this.project();
+    return html`<div class="panel-title">${icon("adjustments-horizontal", 13)} Inspector</div><div class="scroll">${body}</div>`;
+  }
+}
+customElements.define("se-inspector", Inspector);

@@ -41,14 +41,17 @@ const CSS = `
 .spark-bar span{font-variant-numeric:tabular-nums;opacity:.85}
 .spark-on>:not(.spark-player):not(figcaption){display:none!important}`;
 
-const LAYER_PROPS = ["x", "y", "w", "h", "opacity", "scale", "rotate", "visible", "text"];
+const LAYER_PROPS = ["x", "y", "w", "h", "opacity", "scale", "rotate", "visible", "text", "volume"];
 const h = (tag, cls, text) => Object.assign(document.createElement(tag), cls ? { className: cls } : {}, text ? { textContent: text } : {});
 const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 const prep = (v, p) => (p === "color" ? toColor(v) : v);
 const fsElement = () => document.fullscreenElement || document.webkitFullscreenElement;
 
 export class Player {
-  constructor(manifest, host, { base } = {}) {
+  // Options: base (URL that relative asset sources resolve against), ui (false hides the player's own
+  // controls, for hosts such as the editor that drive it with play()/pause()/seek()).
+  constructor(manifest, host, { base, ui = true } = {}) {
+    this.ui = ui;
     this.m = manifest;
     this.host = host;
     [this.W, this.H] = manifest.size || [960, 540];
@@ -64,6 +67,7 @@ export class Player {
     this.build();
     this.render(0);
     const frame = (now) => {
+      if (this.dead) return;
       const dt = this.last == null ? 0 : Math.min(0.25, (now - this.last) / 1000);
       this.last = now;
       if (this.playing) this.advance(dt);
@@ -75,7 +79,9 @@ export class Player {
   }
 
   build() {
-    if (!document.getElementById("spark-css")) document.head.append(Object.assign(h("style"), { id: "spark-css", textContent: CSS }));
+    // The stylesheet goes where the host lives: the document, or the shadow root of a web component.
+    const scope = this.host.getRootNode();
+    if (!scope.getElementById?.("spark-css")) (scope instanceof ShadowRoot ? scope : document.head).append(Object.assign(h("style"), { id: "spark-css", textContent: CSS }));
     const { W, H, m } = this;
     const root = (this.root = h("div", "spark-player spark-paused"));
     root.style.maxWidth = W + "px";
@@ -109,6 +115,8 @@ export class Player {
         node = this.assets[L.asset]?.el;
         if (!node) continue;
         node.style.objectFit = L.fit || "cover";
+        // A layer playing an audio/video asset can fade it: its `volume` scales the asset's.
+        if (node.play) (this.mediaLayer ||= {})[L.asset] = L.id;
       }
       node.classList.add("spark-layer");
       if (L.style && L.text == null) Object.assign(node.style, L.style);
@@ -152,7 +160,7 @@ export class Player {
     bar.append(this.btn, this.range, this.time);
 
     const c = this.controls;
-    stage.addEventListener("click", () => this.nav?.exploring || toggle());
+    if (this.ui) stage.addEventListener("click", () => this.nav?.exploring || toggle());
     if (c.navigate && this.scenes.length) {
       const opts = typeof c.navigate === "object" ? c.navigate : {};
       const hint = h("div", "spark-hint");
@@ -184,7 +192,7 @@ export class Player {
       // Esc leaves the in-page "maximised" fallback, as it does real full screen.
       document.addEventListener("keydown", (e) => e.code === "Escape" && root.classList.contains("spark-maxed") && !this.nav?.exploring && this.fullscreen());
     }
-    root.append(center, bar);
+    if (this.ui) root.append(center, bar);
     for (const l of this.layers)
       if (l.wrap) l.sc = this.scenes.find((s) => s.id === l.L.sceneLayer) || this.navScene || this.scenes[0];
     root.addEventListener("keydown", (e) => {
@@ -206,6 +214,16 @@ export class Player {
     };
     new ResizeObserver(fit).observe(root);
     fit();
+  }
+
+  destroy() {
+    cancelAnimationFrame(this.raf);
+    this.pause();
+    this.nav?.exit();
+    for (const s of this.scenes) s.gl.dispose();
+    this.root.remove();
+    this.host.classList.remove("spark-on");
+    this.dead = true;
   }
 
   play() {
@@ -283,7 +301,7 @@ export class Player {
       this.resetBtn.style.display = this.nav.active ? "" : "none";
     }
     for (const l of this.layers) if (l.wrap && l.sc) this.placeWorld(l, state);
-    this.syncMedia(media);
+    this.syncMedia(media, state);
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     for (const sc of this.scenes) {
       const s = state[sc.id];
@@ -314,7 +332,7 @@ export class Player {
 
   // Keep every <audio>/<video> and GIF where the timeline says it should be.
   // Media with play events wait for their first one; GIFs without any run from 0.
-  syncMedia(media) {
+  syncMedia(media, state) {
     for (const a of Object.values(this.assets)) {
       const start = a.id in media ? media[a.id] : this.started.has(a.id) ? null : a.gif ? 0 : null;
       if (a.gif) {
@@ -323,7 +341,8 @@ export class Player {
       }
       const el = a.el;
       if (!el || !el.play) continue;
-      el.volume = Math.max(0, Math.min(1, a.volume * this.volume));
+      const layer = this.mediaLayer?.[a.id], fade = layer ? state[layer].volume ?? 1 : 1;
+      el.volume = Math.max(0, Math.min(1, a.volume * fade * this.volume));
       el.muted = this.muted || a.muted;
       if (start == null) {
         if (!el.paused) el.pause();

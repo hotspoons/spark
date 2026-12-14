@@ -1,0 +1,97 @@
+// The editor's project model (what gets saved), with constructors for each kind of thing in it.
+//
+// project
+//   size [w, h], duration, background, loop, controls { fullscreen, volume, navigate }
+//   media:  [{ id, name, type: image|gif|video|audio|model, duration?, width?, height?, thumb?, peaks? }]
+//   tracks: [{ id, name, type: visual|audio, muted, hidden, clips: [clip] }]   (top track draws on top)
+//   clip:   { id, kind: media|text, media?, text?, start, dur, in, loop,
+//             x, y, w, h, opacity, scale, rotate, fit, space, depth, volume, style, keys: [{ t, ease, ...props }] }
+//   links:  [{ id, from: clipId, to: clipId, type: crossfade|slide|zoom|cut, dur }]
+//   scene:  { light, background, camera { position, target, fov, keys }, objects: [object] }
+//   object: { id, name, mesh: box|sphere|plane|<media id of a GLB>, map?, color, unlit,
+//             position, rotation (degrees), scale, opacity, keys: [{ t, ease, ...props }] }
+
+export const uid = (p = "c") => p + Math.random().toString(36).slice(2, 9);
+
+export const CLIP_KEYS = ["x", "y", "w", "h", "opacity", "scale", "rotate"];
+export const AUDIO_KEYS = ["volume"];
+export const OBJECT_KEYS = ["position", "rotation", "scale", "color", "opacity"];
+export const CAMERA_KEYS = ["position", "target", "fov"];
+export const TRANSITIONS = ["crossfade", "slide", "zoom", "cut"];
+export const EASES = ["linear", "in", "out", "inOut", "outBack", "outBounce", "outElastic"];
+export const PRIMITIVES = ["box", "sphere", "plane"];
+
+export function newProject(title = "Untitled spark") {
+  return {
+    format: "spark-editor/1",
+    id: uid("p"),
+    title,
+    size: [960, 540],
+    duration: 10,
+    background: "#000000",
+    loop: true,
+    controls: { fullscreen: true, volume: true, navigate: false },
+    media: [],
+    tracks: [newTrack("visual", "Video 1"), newTrack("audio", "Audio 1")],
+    links: [],
+    scene: { light: [0.4, 0.8, 1], background: null, camera: { position: [0, 0.3, 4], target: [0, 0, 0], fov: 50, keys: [] }, objects: [] },
+    created: Date.now(),
+    modified: Date.now(),
+  };
+}
+
+export const newTrack = (type, name) => ({ id: uid("t"), name, type, muted: false, hidden: false, clips: [] });
+
+// A clip for a media item (or text) dropped at `start` seconds, fitted inside the stage.
+export function newClip(project, media, start) {
+  const [W, H] = project.size;
+  const base = { id: uid(), start: Math.max(0, start), in: 0, loop: false, opacity: 1, scale: 1, rotate: 0, keys: [] };
+  if (!media) {
+    return { ...base, kind: "text", text: "Your text", dur: 3, x: W * 0.1, y: H * 0.4, w: W * 0.8, h: H * 0.2, fit: "contain", space: "overlay",
+      style: { size: 56, color: "#ffffff", weight: 800, align: "center", background: "", shadow: true } };
+  }
+  if (media.type === "audio") return { ...base, kind: "media", media: media.id, dur: media.duration || 5, volume: 1 };
+  const intrinsic = media.type === "video" || media.type === "gif" ? media.duration : 0;
+  let w = media.width || W, h = media.height || H;
+  const s = Math.min(W / w, H / h, 1);
+  w = Math.round(w * s);
+  h = Math.round(h * s);
+  return { ...base, kind: "media", media: media.id, dur: intrinsic || 5, loop: media.type === "gif", x: Math.round((W - w) / 2), y: Math.round((H - h) / 2), w, h, fit: "cover", space: "overlay", volume: 1 };
+}
+
+export function newObject(mesh, name) {
+  return { id: uid("o"), name: name || mesh, mesh, map: null, color: "#ffb347", unlit: false, position: [0, 0, 0], rotation: [0, 0, 0], scale: 1, opacity: 1, keys: [] };
+}
+
+export const end = (c) => c.start + c.dur;
+
+// The longest a clip may run: its media's length minus the in-point, unless it loops (or is a still/text).
+export function maxDur(clip, media) {
+  if (clip.kind !== "media" || clip.loop || !media?.duration) return Infinity;
+  return Math.max(0.05, media.duration - clip.in);
+}
+
+// Where every clip lives, for lookups by id.
+export function index(project) {
+  const clips = new Map(), trackOf = new Map();
+  for (const t of project.tracks) for (const c of t.clips) (clips.set(c.id, c), trackOf.set(c.id, t));
+  return { clips, trackOf, media: new Map(project.media.map((m) => [m.id, m])) };
+}
+
+// Values a clip/object/camera has at absolute time `t`, from its base values and keyframes (inOut-eased
+// segments, as the compiled timeline plays them closely enough for editing).
+export function valuesAt(base, keys, t, props) {
+  const out = {};
+  for (const p of props) out[p] = base[p];
+  let prev = { t: 0, ...out };
+  for (const k of [...keys].sort((a, b) => a.t - b.t)) {
+    if (t >= k.t) { for (const p of props) if (k[p] !== undefined) out[p] = k[p]; prev = { ...out, t: k.t }; continue; }
+    const f = k.t > prev.t ? (t - prev.t) / (k.t - prev.t) : 1;
+    for (const p of props) if (k[p] !== undefined) out[p] = mix(prev[p], k[p], f);
+    break;
+  }
+  return out;
+}
+
+const mix = (a, b, f) =>
+  typeof a === "number" && typeof b === "number" ? a + (b - a) * f : Array.isArray(a) && Array.isArray(b) ? a.map((v, i) => mix(v, b[i], f)) : f < 1 ? a : b;

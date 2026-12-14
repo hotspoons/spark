@@ -9,6 +9,35 @@ sound. On a page without it, people see the plain media one after another, and a
 self-contained file). Use the library straight from Pages with
 `<script src="https://hotspoons.github.io/spark/spark.min.js"></script>`.
 
+## Spark Editor
+
+**<https://hotspoons.github.io/spark/editor/>** is a timeline editor for building sparks without writing JSON.
+
+- **Media library:** drop in images, GIFs, video, audio or GLB models. They're kept in the browser's
+  IndexedDB, and "Add sample media" loads the demo files.
+- **Timeline:**
+  - Multiple video and audio tracks, with zoom (Ctrl/⌘ + wheel, the slider, `=`/`-` or Fit) and snapping
+    to clip edges, keyframes and the playhead (hold Alt to bypass).
+  - Drag clips to move them, between tracks too. Drag their edges to trim. Trimming the start of a video,
+    GIF or audio clip moves its in-point, and clips can loop.
+  - Split clips with S and duplicate them with Ctrl/⌘ + D.
+- **Transitions:** drag from a clip's right-hand node onto another clip to link them, then pick crossfade,
+  slide, zoom or cut and a duration. Audio links crossfade.
+- **Keyframes:** press K (or "◆ Key") to key a clip's position, size, scale, rotation and opacity (or an
+  audio clip's volume) at the playhead. Pick each keyframe's easing. Selecting a keyframe makes the
+  inspector and the preview's drag box edit that keyframe.
+- **3-D scene:** boxes, spheres, planes and GLB models (textured with an image, GIF or video), each a
+  keyframe row on the timeline, plus a keyframed camera. 2-D clips can be overlays or pinned in the scene.
+- **Preview:** a live Spark player that follows the playhead. Drag or resize the selected clip right on it.
+- **Saving:** undo/redo, autosave to the browser, a project list, and project files
+  (`.spark-project.json`, media included).
+- **Export:** a self-contained HTML page or a `.spark.json` manifest.
+
+The editor is one self-contained HTML file (`dist/editor/index.html`, built from `editor/`). Lit, the Spark
+runtime, fonts and sample media are all inlined, so it can be deployed or opened from disk anywhere. Where
+browser storage is unavailable (some sandboxed frames), work lasts the session and the editor offers project
+files instead. See `THIRD_PARTY.md` for the bundled code it reuses.
+
 ## Three ways to embed
 
 ```html
@@ -106,7 +135,7 @@ drift more than 0.3 s from the clock.
 
 ```sh
 npm install
-npm run build      # dist/spark.min.js + dist/spark-demo.html (library and media inlined)
+npm run build      # dist/spark.min.js, dist/spark-demo.html and dist/editor/index.html
 npm run assets     # regenerate the stand-in demo media (needs ffmpeg; FFMPEG=/path/to/ffmpeg)
 ```
 
