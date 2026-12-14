@@ -109,11 +109,17 @@ export function blobFromDataUri(uri, name) {
   return new File([out], name, { type: head.split(";")[0] });
 }
 
-// Re-registers a media item (with its stored id) from a project file.
-export async function restore(meta, uri) {
-  const file = await blobFromDataUri(uri, meta.name);
+// Re-registers a media item (with its stored id) from a project file: a Blob, or a data: URI (older files).
+export async function restore(meta, data) {
+  const file = typeof data === "string" ? blobFromDataUri(data, meta.name) : new File([data], meta.name, { type: meta.mime || data.type });
   await db.put("media", meta.id, { meta, blob: file });
+  const old = urls.get(meta.id);
+  if (old) URL.revokeObjectURL(old);
   urls.set(meta.id, URL.createObjectURL(file));
+}
+
+export async function blobFor(id) {
+  return (await db.get("media", id))?.blob || null;
 }
 
 export async function forget(id) {

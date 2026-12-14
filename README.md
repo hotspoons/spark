@@ -13,8 +13,10 @@ self-contained file). Use the library straight from Pages with
 
 **<https://hotspoons.github.io/spark/editor/>** is a timeline editor for building sparks without writing JSON.
 
-- **Media library:** drop in images, GIFs, video, audio or GLB models. They're kept in the browser's
-  IndexedDB, and "Add sample media" loads the demo files.
+- **Media library:** drop in images, GIFs, video, audio, GLB models or a zip of them (every supported file
+  inside is imported). You can also click the library so it lights up, then paste copied images, files or a
+  link to a media file with Ctrl/⌘ + V, or use its Paste button. Media is kept in the browser's IndexedDB,
+  and "Add sample media" loads the demo files.
 - **Timeline:**
   - Multiple video and audio tracks, with zoom (Ctrl/⌘ + wheel, the slider, `=`/`-` or Fit) and snapping
     to clip edges, keyframes and the playhead (hold Alt to bypass).
@@ -29,8 +31,9 @@ self-contained file). Use the library straight from Pages with
 - **3-D scene:** boxes, spheres, planes and GLB models (textured with an image, GIF or video), each a
   keyframe row on the timeline, plus a keyframed camera. 2-D clips can be overlays or pinned in the scene.
 - **Preview:** a live Spark player that follows the playhead. Drag or resize the selected clip right on it.
-- **Saving:** undo/redo, autosave to the browser, a project list, and project files
-  (`.spark-project.json`, media included).
+- **Saving:** undo/redo, autosave to the browser, a project list, and **`.spark` project files**: one zip
+  holding `project.json` and the media, which opens with Project > Open project file (or by dropping it on the
+  editor). Older `.spark-project.json` files still open.
 - **Export:** a self-contained HTML page or a `.spark.json` manifest.
 
 The editor is one self-contained HTML file (`dist/editor/index.html`, built from `editor/`). Lit, the Spark
@@ -55,8 +58,8 @@ Point an agent at it, or install it wherever your agent loads skills.
 node skills/spark-media/scripts/spark.mjs validate my.spark.json          # check targets, types, units, easings
 node skills/spark-media/scripts/spark.mjs pack my.spark.json -o my.html   # one self-contained page (media inlined)
 node skills/spark-media/scripts/spark.mjs link my.spark.json              # a #spark= share link
-node skills/spark-media/scripts/spark.mjs compile project.json            # editor project -> manifest
-node skills/spark-media/scripts/spark.mjs project project.json            # embed media -> .spark-project.json for the editor
+node skills/spark-media/scripts/spark.mjs compile project.json            # editor project (or .spark) -> manifest
+node skills/spark-media/scripts/spark.mjs project project.json            # project + media files -> a .spark for the editor
 ```
 
 `npm run build` refreshes the skill's copy of the runtime (`assets/spark.min.js`) and of the editor's

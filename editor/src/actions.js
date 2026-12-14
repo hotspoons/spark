@@ -6,6 +6,7 @@ import { compile } from "./compile.js";
 import { toast } from "./foyer/toast.js";
 import { newProject, newTrack, newClip, newObject, uid, index, end, maxDur, valuesAt, CLIP_KEYS, AUDIO_KEYS, OBJECT_KEYS, CAMERA_KEYS } from "./project.js";
 import SPARK_JS from "./spark-runtime.gen.js";
+import { readZip, writeZip, isZip, inflateRawBrowser } from "./zip.js";
 
 const FRAME = 1 / 30;
 const p = () => store.project;
@@ -14,8 +15,29 @@ export const mediaById = (id) => p().media.find((m) => m.id === id);
 export const trackTypeFor = (m) => (m?.type === "audio" ? "audio" : "visual");
 
 // ---------- media
+const isZipName = (f) => /\.(zip|spark)$/i.test(f.name) || f.type === "application/zip" || f.type === "application/x-zip-compressed";
+
+// Zips are opened and every supported file inside is imported (a zip holding a Spark project opens it instead).
+async function expandZips(files) {
+  const out = [];
+  for (const f of files) {
+    if (!isZipName(f)) { out.push(f); continue; }
+    try {
+      const entries = await readZip(new Uint8Array(await f.arrayBuffer()), inflateRawBrowser);
+      if (entries.some((e) => /(^|\/)project\.json$/.test(e.name))) { await openProjectFile(f); continue; }
+      const found = entries.filter((e) => media.kindOf({ name: e.name, type: "" }));
+      if (!found.length) toast(`${f.name} has no images, GIFs, video, audio or GLB models in it`, { tone: "warn" });
+      for (const e of found) out.push(new File([e.data], e.name.split("/").pop(), { type: "" }));
+    } catch (e) {
+      toast(`Couldn't read ${f.name}: ${e.message}`, { tone: "error", ttl: 6000 });
+    }
+  }
+  return out;
+}
+
 export async function importFiles(files) {
   let n = 0;
+  files = await expandZips(files);
   for (const f of files) {
     try {
       const meta = await media.importFile(f);
@@ -299,16 +321,38 @@ export async function exportHtml() {
   toast("Exported a self-contained HTML page");
 }
 
+// A project file is a .spark bundle: a zip holding project.json and media/<id>/<name> for each media item.
+export const PROJECT_EXT = ".spark";
+
 export async function saveProjectFile() {
-  const uris = await inlineUris();
-  download(`${slug()}.spark-project.json`, JSON.stringify({ ...p(), mediaData: uris }), "application/json");
+  const enc = new TextEncoder(), files = [{ name: "project.json", data: enc.encode(JSON.stringify(p(), null, 1)) }];
+  for (const m of p().media) {
+    const blob = await media.blobFor(m.id);
+    if (blob) files.push({ name: `media/${m.id}/${m.name}`, data: new Uint8Array(await blob.arrayBuffer()) });
+  }
+  download(slug() + PROJECT_EXT, writeZip(files), "application/zip");
+  toast(`Saved ${slug()}${PROJECT_EXT} (project and media in one file)`);
 }
 
+// Opens a .spark bundle, or an older .spark-project.json (media inlined as data: URIs).
 export async function openProjectFile(file) {
   try {
-    const data = JSON.parse(await file.text());
-    if (data.format !== "spark-editor/1") throw new Error("not a Spark Editor project file");
-    for (const m of data.media) if (data.mediaData?.[m.id]) await media.restore(m, data.mediaData[m.id]);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let data, blobs = {};
+    if (isZip(bytes)) {
+      const entries = await readZip(bytes, inflateRawBrowser), pj = entries.find((e) => e.name === "project.json" || e.name.endsWith("/project.json"));
+      if (!pj) throw new Error("no project.json inside");
+      data = JSON.parse(new TextDecoder().decode(pj.data));
+      for (const e of entries) {
+        const m = /^(?:.*\/)?media\/([^/]+)\//.exec(e.name);
+        if (m) blobs[m[1]] = new Blob([e.data]);
+      }
+    } else data = JSON.parse(new TextDecoder().decode(bytes));
+    if (data.format !== "spark-editor/1") throw new Error("not a Spark Editor project");
+    for (const m of data.media) {
+      const src = blobs[m.id] || data.mediaData?.[m.id];
+      if (src) await media.restore(m, src);
+    }
     delete data.mediaData;
     await store.save();
     store.load(data);

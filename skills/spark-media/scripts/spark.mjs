@@ -7,15 +7,17 @@
 //        manifest points at with "#id") plus the runtime, giving one self-contained HTML page
 //   node spark.mjs link <manifest.json> [--base https://example.com/page]
 //        print a shareable "#spark=" link (assets must be absolute URLs or small data: URIs)
-//   node spark.mjs compile <project.json> [-o manifest.json]   editor project -> manifest
-//   node spark.mjs project <project.json> [-o name.spark-project.json]
-//        embed a project's media files so it opens in the Spark Editor (Project > Open project file)
+//   node spark.mjs compile <project.json | name.spark> [-o manifest.json] [--inline]   editor project -> manifest
+//   node spark.mjs project <project.json> [-o name.spark]
+//        bundle a project and its media files into a .spark file (a zip) that opens in the Spark Editor
 //
 // Relative asset paths resolve against the manifest's (or project's) folder.
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, resolve, basename, extname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { inflateRawSync } from "node:zlib";
 import { validate } from "./lib/validate.mjs";
+import { readZip, writeZip, isZip } from "./lib/zip.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const MIME = {
@@ -101,26 +103,41 @@ ${fallback.join("\n")}
   if (url.length > 8000) console.error(`warning: the link is ${url.length} characters; some apps truncate long URLs`);
   console.log(url);
 } else if (cmd === "compile" || cmd === "project") {
-  const p = readJson(file);
+  // A project is project.json (media "file" paths relative to it) or a .spark bundle (a zip with
+  // project.json and media/<id>/<name>).
+  let p, bundled = {};
+  const raw = new Uint8Array(readFileSync(file));
+  if (isZip(raw)) {
+    const entries = await readZip(raw, (d) => new Uint8Array(inflateRawSync(d)));
+    const pj = entries.find((e) => /(^|\/)project\.json$/.test(e.name));
+    if (!pj) die(`${file} has no project.json inside`);
+    p = JSON.parse(new TextDecoder().decode(pj.data));
+    for (const e of entries) { const m = /(?:^|\/)media\/([^/]+)\//.exec(e.name); if (m) bundled[m[1]] = e.data; }
+  } else p = readJson(file);
   if (p.format !== "spark-editor/1") die(`${file} isn't a Spark Editor project (format "spark-editor/1")`);
   const files = Object.fromEntries((p.media || []).map((m) => [m.id, m.file ? resolve(dir, m.file) : null]));
+  const bundledUri = (id) => { const m = p.media.find((x) => x.id === id); return bundled[id] && `data:${m.mime || MIME[extname(m.name).toLowerCase()] || "application/octet-stream"};base64,${Buffer.from(bundled[id]).toString("base64")}`; };
   if (cmd === "compile") {
     const { compile } = await import("./lib/compile.mjs");
-    const out = opt("-o", file.replace(/(\.spark-project)?\.json$/, "") + ".spark.json");
-    // Media paths are written relative to the output file (or inlined with --inline).
-    const m = compile(p, (id) => (files[id] ? (flag("--inline") ? dataUri(files[id]) : relative(dirname(resolve(out)), files[id]).split("\\").join("/")) : p.mediaData?.[id]));
+    const out = opt("-o", file.replace(/(\.spark-project\.json|\.spark|\.json)$/, "") + ".spark.json");
+    // Media paths are written relative to the output file (or inlined with --inline); bundled media is inlined.
+    const m = compile(p, (id) => (files[id] ? (flag("--inline") ? dataUri(files[id]) : relative(dirname(resolve(out)), files[id]).split("\\").join("/")) : bundledUri(id) || p.mediaData?.[id]));
     report(m, "compiled manifest");
     writeFileSync(out, JSON.stringify(m, null, 1));
     console.error(`wrote ${out}`);
   } else {
-    p.mediaData = { ...(p.mediaData || {}) };
+    const entries = [];
     for (const m of p.media || []) {
-      if (files[m.id]) p.mediaData[m.id] = dataUri(files[m.id]);
-      if (!p.mediaData[m.id]) die(`media "${m.id}" has no "file" (and no mediaData)`);
+      const data = files[m.id] ? (existsSync(files[m.id]) ? new Uint8Array(readFileSync(files[m.id])) : die(`missing media file: ${files[m.id]}`)) : bundled[m.id];
+      if (!data) die(`media "${m.id}" has no "file"`);
+      if (!m.mime) m.mime = MIME[extname(m.name || files[m.id] || "").toLowerCase()] || "";
       delete m.file;
+      entries.push({ name: `media/${m.id}/${m.name || basename(files[m.id])}`, data });
     }
-    const out = opt("-o", file.replace(/(\.spark-project)?\.json$/, "") + ".spark-project.json");
-    writeFileSync(out, JSON.stringify(p));
+    delete p.mediaData;
+    entries.unshift({ name: "project.json", data: new TextEncoder().encode(JSON.stringify(p, null, 1)) });
+    const out = opt("-o", file.replace(/(\.project)?\.json$/, "") + ".spark");
+    writeFileSync(out, writeZip(entries));
     console.error(`wrote ${out}: open it in the Spark Editor with Project > Open project file`);
   }
 } else die(`unknown command "${cmd}"`);

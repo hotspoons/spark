@@ -1,14 +1,18 @@
 # Spark Editor projects
 
 Write a **project** instead of (or as well as) a manifest when a person should keep editing your work in the
-Spark Editor (https://hotspoons.github.io/spark/editor/). They open it with **Project > Open project file**,
-and it lands in their browser's storage with the media included.
+Spark Editor (https://hotspoons.github.io/spark/editor/). You hand them a **`.spark` file**: a zip holding
+`project.json` plus `media/<mediaId>/<file name>` for each media item. They open it with **Project > Open project
+file** (or drop it on the editor), and it lands in their browser's storage with the media included. The editor
+saves the same `.spark` format.
 
 ```sh
-node scripts/spark.mjs project my.project.json -o my.spark-project.json   # embeds each media "file" as data
-node scripts/spark.mjs compile my.project.json -o my.spark.json           # the manifest the editor would export
-node scripts/spark.mjs pack my.spark.json -o my.html                      # then one self-contained page
+node scripts/spark.mjs project my.project.json -o my.spark     # bundle project.json + each media "file" into a .spark
+node scripts/spark.mjs compile my.spark -o my.spark.json       # the manifest the editor would export (also takes project.json)
+node scripts/spark.mjs pack my.spark.json -o my.html           # then one self-contained page
 ```
+
+Older `.spark-project.json` files (a single JSON with `mediaData: { id: dataURI }`) still open in the editor.
 
 ## Format (`"format": "spark-editor/1"`)
 
@@ -63,7 +67,8 @@ node scripts/spark.mjs pack my.spark.json -o my.html                      # then
   - `type` is `image`, `gif`, `video`, `audio` or `model` (GIFs are their own type here).
   - `duration` (seconds) is needed for video, GIF and audio. It limits trims and drives the timeline.
   - `width` and `height` are used when placing clips.
-  - `file` is a path relative to the project file. `spark.mjs project` replaces it with embedded data.
+  - `file` is a path relative to the project file. `spark.mjs project` copies the file into the `.spark` bundle
+    and drops the field. `mime` is optional (inferred from the extension).
   - `thumb` (a small JPEG data URI) and `peaks` (200 numbers from 0 to 1, for audio waveforms) are optional
     niceties the editor makes on import.
 - **clips:**

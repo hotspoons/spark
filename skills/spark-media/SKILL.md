@@ -1,6 +1,6 @@
 ---
 name: spark-media
-description: Author Spark Media "sparks" in code. A spark is a fallback-friendly multimedia embed with images, GIFs, video, audio, text and a WebGL 3-D scene (primitives, GLB models, a camera) on one timeline with keyframed tweens, trims, transitions, cues and optional walk-around, full-screen and volume controls. Use this when asked to make a spark, an animated or interactive embed, a slideshow or "flash-style" animation, a music-synced visual, a 3-D scene with labels, or a self-contained HTML media page; when editing a .spark.json manifest or a Spark Editor project (.spark-project.json); or when packing or exporting a spark into one HTML file or a #spark= link.
+description: Author Spark Media "sparks" in code. A spark is a fallback-friendly multimedia embed with images, GIFs, video, audio, text and a WebGL 3-D scene (primitives, GLB models, a camera) on one timeline with keyframed tweens, trims, transitions, cues and optional walk-around, full-screen and volume controls. Use this when asked to make a spark, an animated or interactive embed, a slideshow or "flash-style" animation, a music-synced visual, a 3-D scene with labels, or a self-contained HTML media page; when editing a .spark.json manifest or a Spark Editor project (.spark); or when packing or exporting a spark into one HTML file or a #spark= link.
 ---
 
 # Spark Media
@@ -18,9 +18,9 @@ write the JSON directly. No MCP server or build step is needed.
 | --- | --- |
 | `reference/manifest.md` | you need the exact format: assets, layers, scenes, events, controls, embedding, runtime API |
 | `reference/recipes.md` | you're doing anything the editor does: tracks, trims, splits, loops, transitions, keyframes, text, 3-D objects, camera moves, overlay or world space, audio fades, music sync, export |
-| `reference/editor-project.md` | a human wants to keep editing your work in the Spark Editor, or you were given a `.spark-project.json` |
+| `reference/editor-project.md` | a human wants to keep editing your work in the Spark Editor, or you were given a `.spark` project file |
 | `examples/*.spark.json` | you want a working starting point (copy one and change it) |
-| `scripts/spark.mjs` | validating, packing to one HTML file, making a link, or compiling and packing editor projects |
+| `scripts/spark.mjs` | validating, packing to one HTML file, making a link, or compiling and bundling editor projects (`.spark`) |
 | `assets/spark.min.js` | the runtime, for pages you assemble yourself |
 
 ## Workflow
@@ -44,7 +44,7 @@ write the JSON directly. No MCP server or build step is needed.
    - **an embed** for an existing page: a `<figure data-spark>` with fallback media and the manifest in a
      `<script type="application/spark+json">`, plus `<script src="https://hotspoons.github.io/spark/spark.min.js">`
    - **a link:** `node scripts/spark.mjs link my.spark.json` (the assets must be absolute URLs)
-   - **an editor project** a human can open: see `reference/editor-project.md`
+   - **an editor project** a human can open: a `.spark` bundle (see `reference/editor-project.md`)
 
 ## A minimal spark
 

@@ -89,7 +89,8 @@ class SparkEditor extends LitElement {
     const files = [...(e.dataTransfer?.files || [])];
     if (!files.length || e.defaultPrevented) return;
     e.preventDefault();
-    const proj = files.find((f) => f.name.endsWith(".spark-project.json"));
+    // A .spark project (or an older .spark-project.json) opens; anything else, zips included, is imported.
+    const proj = files.find((f) => /\.spark$|\.spark-project\.json$/i.test(f.name));
     if (proj) return act.openProjectFile(proj);
     act.importFiles(files);
   }
@@ -131,8 +132,8 @@ class SparkEditor extends LitElement {
       { label: "New project", icon: "plus", action: () => act.newProjectAction() },
       { label: "Open project…", icon: "folder-open", action: () => this.renderRoot.querySelector("se-projects").open() },
       { separator: true },
-      { label: "Save project file", icon: "arrow-down-tray", shortcut: `${mod}S`, action: () => act.saveProjectFile() },
-      { label: "Open project file…", icon: "arrow-up-tray", action: () => this.renderRoot.querySelector("#projfile").click() },
+      { label: "Save project file (.spark)", icon: "arrow-down-tray", shortcut: `${mod}S`, action: () => act.saveProjectFile() },
+      { label: "Open project file (.spark)…", icon: "arrow-up-tray", action: () => this.renderRoot.querySelector("#projfile").click() },
       { separator: true },
       { label: "Project settings", icon: "cog-6-tooth", action: () => store.select({ kind: "project" }) },
     ]);
@@ -171,8 +172,8 @@ class SparkEditor extends LitElement {
         <span class="chip ${this._persistent ? "" : "warn"}" title=${this._persistent ? "Projects and media are kept in this browser (IndexedDB)" : "No browser storage here: save a project file to keep your work"}>
           ${this._persistent ? (store.saved ? "Saved in this browser" : "Saving…") : "Not saved: storage unavailable"}
         </span>
-        <input id="media" type="file" multiple accept="image/*,video/*,audio/*,.glb,.gif" @change=${(e) => (act.importFiles([...e.target.files]), (e.target.value = ""))}>
-        <input id="projfile" type="file" accept=".json" @change=${(e) => (e.target.files[0] && act.openProjectFile(e.target.files[0]), (e.target.value = ""))}>
+        <input id="media" type="file" multiple accept="image/*,video/*,audio/*,.glb,.gif,.zip,application/zip" @change=${(e) => (act.importFiles([...e.target.files]), (e.target.value = ""))}>
+        <input id="projfile" type="file" accept=".spark,.json" @change=${(e) => (e.target.files[0] && act.openProjectFile(e.target.files[0]), (e.target.value = ""))}>
       </header>
       <div class="main">
         <se-palette></se-palette>
@@ -183,7 +184,7 @@ class SparkEditor extends LitElement {
       <se-transport .editor=${this}></se-transport>
       <se-timeline style="height:${this._timelineH}px"></se-timeline>
       <se-projects></se-projects>
-      ${this._dropping ? html`<div class="drop">Drop images, GIFs, video, audio or GLB models to import them</div>` : ""}
+      ${this._dropping ? html`<div class="drop">Drop images, GIFs, video, audio, GLB models or a zip of them to import, or a .spark project to open it</div>` : ""}
     `;
   }
 }

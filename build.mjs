@@ -103,4 +103,12 @@ await build({
   outfile: here("skills/spark-media/scripts/lib/compile.mjs").pathname,
   banner: { js: "// Generated from editor/src/compile.js by build.mjs: the Spark Editor's project -> manifest compiler." },
 });
-console.log("skills/spark-media: runtime and compiler updated");
+await build({
+  entryPoints: [here("editor/src/zip.js").pathname],
+  bundle: true,
+  format: "esm",
+  platform: "neutral",
+  outfile: here("skills/spark-media/scripts/lib/zip.mjs").pathname,
+  banner: { js: "// Generated from editor/src/zip.js by build.mjs: the zip reader/writer behind .spark project bundles." },
+});
+console.log("skills/spark-media: runtime, compiler and zip module updated");

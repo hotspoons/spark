@@ -5,10 +5,39 @@ import { store } from "../store.js";
 import * as act from "../actions.js";
 import { icon } from "../foyer/icons.js";
 import { confirmDelete } from "./dialogs.js";
+import { toast } from "../foyer/toast.js";
 import { base } from "./styles.js";
 
 export const DRAG_TYPE = "application/x-spark-item";
 const TYPE_ICON = { image: "squares-2x2", gif: "sparkles", video: "computer-desktop", audio: "musical-note", model: "cube" };
+const EXT = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp", "image/svg+xml": "svg", "image/avif": "avif",
+  "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov", "audio/mpeg": "mp3", "audio/wav": "wav", "audio/x-wav": "wav",
+  "audio/ogg": "ogg", "audio/mp4": "m4a", "audio/flac": "flac", "model/gltf-binary": "glb", "application/zip": "zip" };
+const MEDIA_TYPE = /^(image|video|audio)\/|^model\/gltf-binary$|^application\/(x-)?zip/;
+const stamp = () => new Date().toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
+
+// Clipboard blobs often have no name (a copied screenshot is just "image.png"), so give them one.
+function named(blob, i = 0) {
+  if (blob.name && blob.name !== "image.png") return blob;
+  const ext = EXT[blob.type] || blob.type.split("/")[1] || "bin";
+  return new File([blob], `pasted-${stamp()}${i ? "-" + i : ""}.${ext}`, { type: blob.type });
+}
+
+// A pasted URL (or data: URI) of a media file is fetched and imported, where the server allows it.
+async function fromText(text) {
+  const t = text.trim();
+  if (!/^(https?:|data:)\S+$/.test(t)) return [];
+  try {
+    const r = await fetch(t);
+    if (!r.ok) throw new Error(`${r.status}`);
+    const blob = await r.blob(), name = decodeURIComponent(new URL(t, location.href).pathname.split("/").pop() || "");
+    return [named(new File([blob], name && /\.\w+$/.test(name) ? name : "", { type: blob.type }))];
+  } catch (e) {
+    toast(`Couldn't fetch that link (${e.message}). Download it and drop it here instead.`, { tone: "warn", ttl: 6000 });
+    return [];
+  }
+}
+
 const time = (s) => (s >= 60 ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : `${s.toFixed(1)}s`);
 
 class Palette extends LitElement {
@@ -16,7 +45,13 @@ class Palette extends LitElement {
   static styles = [
     base,
     css`
-      :host { display: flex; flex-direction: column; background: var(--color-surface); overflow: hidden; }
+      :host { display: flex; flex-direction: column; background: var(--color-surface); overflow: hidden; outline: none; position: relative; transition: box-shadow .15s; }
+      /* Click the library to "arm" it for pasting. */
+      :host(:focus-within) { box-shadow: inset 0 0 0 2px var(--color-accent), inset 0 0 40px color-mix(in oklab, var(--color-accent) 18%, transparent); }
+      .armed { display: none; margin: 8px 10px 0; padding: 7px 10px; border-radius: var(--radius-md); font-size: 11px; align-items: center; gap: 8px;
+        background: color-mix(in oklab, var(--color-accent) 18%, transparent); border: 1px solid color-mix(in oklab, var(--color-accent) 55%, transparent); }
+      :host(:focus-within) .armed { display: flex; }
+      .armed kbd { font: 600 10px var(--font-mono); padding: 1px 5px; border-radius: 3px; border: 1px solid var(--color-border); background: var(--color-surface); }
       .scroll { overflow: auto; flex: 1; padding: 10px; display: flex; flex-direction: column; gap: 14px; }
       .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
       .item {
@@ -52,6 +87,41 @@ class Palette extends LitElement {
   constructor() {
     super();
     store.addEventListener("change", (e) => e.detail === "project" && this.requestUpdate());
+    this.tabIndex = 0;
+    this.addEventListener("paste", (e) => this.onPaste(e));
+  }
+
+  // Ctrl/⌘+V while the library has focus: files on the clipboard (copied images, screenshots, files
+  // copied in a file manager), or a link to a media file.
+  async onPaste(e) {
+    if (e.composedPath().some((n) => n.tagName === "INPUT" || n.tagName === "TEXTAREA")) return;
+    const cd = e.clipboardData;
+    if (!cd) return;
+    e.preventDefault();
+    let files = [...cd.files];
+    if (!files.length) files = [...cd.items].filter((i) => i.kind === "file").map((i) => i.getAsFile()).filter(Boolean);
+    files = files.map(named);
+    if (!files.length) files = await fromText(cd.getData("text/uri-list") || cd.getData("text/plain"));
+    if (!files.length) return toast("Nothing to import on the clipboard: copy an image, audio, video, GIF or GLB file (or a link to one)", { tone: "warn", ttl: 5000 });
+    act.importFiles(files);
+  }
+
+  // The Paste button reads the clipboard directly (the browser asks for permission the first time).
+  async pasteButton() {
+    try {
+      if (!navigator.clipboard?.read) throw new Error("unsupported");
+      const files = [];
+      for (const item of await navigator.clipboard.read()) {
+        const type = item.types.find((t) => MEDIA_TYPE.test(t));
+        if (type) files.push(named(await item.getType(type), files.length));
+        else if (item.types.includes("text/plain")) files.push(...(await fromText(await (await item.getType("text/plain")).text())));
+      }
+      if (!files.length) return toast("No media on the clipboard. Copy an image, or a link to a media file.", { tone: "warn" });
+      act.importFiles(files);
+    } catch {
+      this.focus();
+      toast(`Your browser didn't let the button read the clipboard. Press ${navigator.platform?.startsWith("Mac") ? "⌘" : "Ctrl"}+V now instead.`, { tone: "warn", ttl: 5000 });
+    }
   }
 
   drag(e, payload) {
@@ -104,16 +174,18 @@ class Palette extends LitElement {
     const media = store.project.media;
     return html`
       <div class="panel-title">${icon("square-3-stack-3d", 13)} Library</div>
+      <div class="armed">${icon("clipboard", 14)} <span>Ready: press <kbd>${navigator.platform?.startsWith("Mac") ? "⌘" : "Ctrl"}</kbd>+<kbd>V</kbd> to paste media from the clipboard</span></div>
       <div class="scroll">
         <div class="section">
           <div class="label">Media <span class="grow"></span>
-            <button class="btn ghost" style="height:22px;font-size:11px" @click=${() => this.getRootNode().host.renderRoot.querySelector("#media").click()}>${icon("plus", 12)} Import</button>
+            <button class="btn ghost" style="height:22px;font-size:11px" title="Paste media from the clipboard" @click=${this.pasteButton}>${icon("clipboard", 12)} Paste</button>
+            <button class="btn ghost" style="height:22px;font-size:11px" title="Import files or a zip of them" @click=${() => this.getRootNode().host.renderRoot.querySelector("#media").click()}>${icon("plus", 12)} Import</button>
           </div>
           ${media.length
             ? html`<div class="grid">${media.map((m) => this.item(m))}</div>`
             : html`<div class="empty">
                 ${icon("arrow-down-tray", 22)}
-                <div>Drop images, GIFs, video, audio or GLB models anywhere, or use Import.</div>
+                <div>Drop images, GIFs, video, audio, GLB models or a zip of them anywhere, use Import, or click here and paste.</div>
                 <button class="btn" ?disabled=${this._busy} @click=${this.samples}>${this._busy ? "Adding…" : "Add sample media"}</button>
               </div>`}
           ${media.length ? html`<button class="btn ghost" style="align-self:flex-start;font-size:11px" ?disabled=${this._busy} @click=${this.samples}>${icon("sparkles", 12)} Add sample media</button>` : ""}
