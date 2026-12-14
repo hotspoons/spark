@@ -41,7 +41,7 @@ const CSS = `
 .spark-bar span{font-variant-numeric:tabular-nums;opacity:.85}
 .spark-on>:not(.spark-player):not(figcaption){display:none!important}`;
 
-const LAYER_PROPS = ["x", "y", "w", "h", "opacity", "scale", "rotate", "visible", "text", "volume", "fade"];
+const LAYER_PROPS = ["x", "y", "w", "h", "opacity", "scale", "rotate", "visible", "text", "volume", "fade", "alpha"];
 const h = (tag, cls, text) => Object.assign(document.createElement(tag), cls ? { className: cls } : {}, text ? { textContent: text } : {});
 const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 const prep = (v, p) => (p === "color" ? toColor(v) : v);
@@ -291,7 +291,7 @@ export class Player {
       node.style.top = s.y + "px";
       node.style.width = s.w + "px";
       node.style.height = s.h + "px";
-      node.style.opacity = s.opacity;
+      node.style.opacity = s.opacity * (s.alpha ?? 1); // alpha: a fade multiplier, separate from opacity keys
       node.style.transform = `rotate(${s.rotate}deg) scale(${s.scale})`;
       if (s.text != null && node.textContent !== String(s.text)) node.textContent = s.text;
     }
@@ -305,7 +305,7 @@ export class Player {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     for (const sc of this.scenes) {
       const s = state[sc.id];
-      if (s.visible === false || s.opacity <= 0) continue;
+      if (s.visible === false || s.opacity * (s.alpha ?? 1) <= 0) continue;
       const w = Math.round(s.w * this.scale * dpr), hh = Math.round(s.h * this.scale * dpr);
       if (sc.canvas.width !== w || sc.canvas.height !== hh) Object.assign(sc.canvas, { width: w, height: hh });
       sc.gl.render(sc.spec, state, sc.id + ".");

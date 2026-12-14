@@ -64,7 +64,7 @@ export const timelineStyles = [
     .clip .body { position: absolute; inset: 0; border-radius: 3px; overflow: hidden; }
     .clip .strip { position: absolute; inset: 0; background-repeat: repeat-x; background-size: auto 100%; opacity: .55; }
     .clip svg.wave { position: absolute; left: 0; top: 14px; bottom: 2px; height: calc(100% - 16px); width: 100%; color: color-mix(in oklab, var(--clip-audio) 75%, var(--clip-name, #fff)); }
-    .clip .name { position: absolute; left: 6px; right: 6px; top: 2px; font-size: 10px; font-weight: 600; color: var(--clip-name, #fff); text-shadow: var(--clip-name-shadow, 0 1px 1px rgba(0,0,0,.7));
+    .clip .name, .span.obj .name { position: absolute; left: 6px; right: 6px; top: 2px; font-size: 10px; font-weight: 600; color: var(--clip-name, #fff); text-shadow: var(--clip-name-shadow, 0 1px 1px rgba(0,0,0,.7));
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
     .clip .name i { font-style: normal; font-weight: 400; opacity: .75; }
     .edge { position: absolute; top: 0; bottom: 0; width: ${EDGE}px; cursor: ew-resize; z-index: 3; }
@@ -76,21 +76,33 @@ export const timelineStyles = [
     .clip:hover .node, .clip.sel .node, .linking .node.in, .node.linked { opacity: 1; }
     .node:hover, .node.target { transform: scale(1.35); background: var(--c); }
     .linking .clip { cursor: crosshair; }
-    /* Above the trim edges (z 3) so the fade handles, kept a little inside the corners, win where they meet. */
-    .env { position: absolute; left: 0; right: 0; top: 13px; bottom: 3px; z-index: 4; pointer-events: none; }
-    .env svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-    .env .line { fill: none; stroke: var(--color-warning); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
-    .env .shade { fill: rgba(0,0,0,.35); }
-    .env.muted .line { stroke: var(--color-text-muted); stroke-dasharray: 3 3; }
-    .env .lvl { position: absolute; left: 10px; right: 10px; height: 8px; margin-top: -4px; cursor: ns-resize; pointer-events: auto; }
-    .env .lvl:hover { background: color-mix(in oklab, var(--color-warning) 25%, transparent); }
-    .env .fh { position: absolute; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 2px; cursor: ew-resize; pointer-events: auto;
-      background: var(--color-surface); border: 1.5px solid var(--color-warning); opacity: 0; transition: opacity .12s; }
-    .clip:hover .env .fh, .clip.sel .env .fh { opacity: 1; }
+    /* Fades and gain, after Foyer Studio's timeline: the fade curve with the attenuated part dimmed (or tinted
+     * with the fade colour), a triangle at each top corner to drag inward, and a gain strip along the top of
+     * clips with sound. Handles stay visible (no hover flicker where clips overlap). */
+    .fade-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; overflow: visible; }
+    .fade-svg .fade-fill { fill: rgba(0, 0, 0, .42); stroke: none; }
+    .fade-svg .fade-line { fill: none; stroke: rgba(255, 255, 255, .9); stroke-width: 1.25; vector-effect: non-scaling-stroke; }
+    .fh { position: absolute; top: 0; width: 10px; height: 14px; cursor: ew-resize; z-index: 8; opacity: .85; }
+    .fh.active { opacity: 1; }
+    .fh::before { content: ""; position: absolute; top: 0; width: 0; height: 0; border-style: solid; }
+    .fh.in::before { left: 0; border-width: 14px 10px 0 0; border-color: rgba(255,255,255,.92) transparent transparent transparent; }
+    .fh.out::before { right: 0; border-width: 14px 0 0 10px; border-color: transparent transparent transparent rgba(255,255,255,.92); }
+    .fh.in { transform: translateX(-1px); } .fh.out { transform: translateX(1px); }
+    .fh:hover::before { filter: drop-shadow(0 0 3px var(--color-accent-3)); }
+    .gain-strip { position: absolute; top: 0; left: 12px; right: 12px; height: 6px; cursor: ns-resize; z-index: 6; border-radius: 0 0 3px 3px; opacity: .3;
+      background: linear-gradient(180deg, color-mix(in oklab, var(--color-warning) 80%, transparent), color-mix(in oklab, var(--color-warning) 25%, transparent)); }
+    .gain-strip:hover, .gain-strip.nonunity { opacity: .85; }
+    .gain-strip.muted { background: repeating-linear-gradient(90deg, var(--color-text-muted) 0 4px, transparent 4px 7px); opacity: .7; }
+    .readout, .gain-readout { position: absolute; top: 16px; z-index: 9; padding: 1px 5px; border-radius: 3px; font: 600 9px var(--font-sans); letter-spacing: .04em;
+      background: rgba(0, 0, 0, .7); color: #fff; pointer-events: none; white-space: nowrap; }
+    .gain-readout { top: 8px; left: 50%; transform: translateX(-50%); }
     .kf { position: absolute; bottom: 2px; width: 10px; height: 10px; margin-left: -5px; transform: rotate(45deg); z-index: 5; cursor: ew-resize;
       background: var(--color-warning); border: 1px solid rgba(0,0,0,.6); border-radius: 1px; }
     .kf.sel { background: #fff; box-shadow: 0 0 0 2px var(--color-warning); }
     .kf.row { bottom: auto; top: 50%; margin-top: -5px; }
+    .span.obj { top: 4px; bottom: 4px; cursor: grab; border-radius: 4px; overflow: visible; }
+    .span.obj:hover { filter: brightness(1.1); z-index: 8; }
+    .span.obj.dragging { cursor: grabbing; filter: brightness(1.2); z-index: 9; }
     .span { position: absolute; top: 9px; bottom: 9px; border-radius: 3px; background: color-mix(in oklab, var(--clip-scene) 22%, transparent); border: 1px solid color-mix(in oklab, var(--clip-scene) 45%, transparent); cursor: pointer; }
     .span.cam { background: color-mix(in oklab, var(--color-info) 18%, transparent); border-color: color-mix(in oklab, var(--color-info) 45%, transparent); }
     .span.sel { border-color: var(--color-accent-3); }

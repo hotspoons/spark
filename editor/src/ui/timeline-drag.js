@@ -4,7 +4,7 @@
 // Foyer Studio's timeline.
 import { store } from "../store.js";
 import * as act from "../actions.js";
-import { index, end, maxDur } from "../project.js";
+import { index, end, maxDur, objStart, objDur } from "../project.js";
 import { RULER, HEAD } from "./timeline.styles.js";
 
 const MIN = 0.1;
@@ -29,6 +29,7 @@ export const DragMixin = (Base) => class extends Base {
     if (!this.snap || alt) return t;
     const p = store.project, c = [0, store.time, p.duration];
     for (const tr of p.tracks) for (const cl of tr.clips) if (cl.id !== exclude) c.push(cl.start, end(cl), ...cl.keys.map((k) => cl.start + k.t));
+    for (const o of p.scene.objects) if (o.id !== this._dragId) c.push(objStart(o), objStart(o) + objDur(o, p));
     let best = t, dist = 8 / this.zoom;
     for (const v of c) if (Math.abs(v - t) < dist) (dist = Math.abs(v - t)), (best = v);
     return best;
@@ -80,31 +81,97 @@ export const DragMixin = (Base) => class extends Base {
     });
   }
 
-  // Drag a fade handle inward to lengthen the fade (snaps to the playhead and other edges).
-  startFade(e, c, which) {
+  // Foyer Studio's fade handles: drag a top-corner triangle inward to lengthen the fade, Alt+drag to step
+  // through curve shapes, Shift+click to clear. Works for clips and 3-D objects; a readout shows the fade.
+  startFade(e, sel, side, span) {
     if (e.button !== 0) return;
     e.stopPropagation();
-    store.select({ kind: "clip", id: c.id });
-    const from = store.snapshot(), x0 = e.clientX, f0 = c[which] || 0;
+    e.preventDefault();
+    const key = side === "in" ? "fadeIn" : "fadeOut", shapeKey = key + "Shape", other = side === "in" ? "fadeOut" : "fadeIn";
+    const ent0 = entity(store.project, sel);
+    if (e.shiftKey) return act.setFade(sel, { [key]: 0 });
+    store.select(sel);
+    const from = store.snapshot(), x0 = e.clientX, f0 = ent0[key] || 0;
+    let shape = ent0[shapeKey] || "linear", altUsed = false;
+    const show = (v) => (this._readout = { id: sel.id, side, text: v > 0 ? `${v.toFixed(2)} s · ${shape}` : `drag inward to fade ${side}` });
+    show(f0);
     follow((ev) => {
-      const dx = (ev.clientX - x0) / this.zoom * (which === "fadeIn" ? 1 : -1);
+      if (ev.altKey && !altUsed) (shape = act.nextShape(shape)), (altUsed = true);
+      else if (!ev.altKey) altUsed = false;
+      const dx = ((ev.clientX - x0) / this.zoom) * (side === "in" ? 1 : -1);
+      let v = 0;
       store.update((p) => {
-        const cl = index(p).clips.get(c.id), other = which === "fadeIn" ? cl.fadeOut || 0 : cl.fadeIn || 0;
-        cl[which] = +Math.max(0, Math.min(cl.dur - other, f0 + dx)).toFixed(3);
+        const en = entity(p, sel);
+        v = +Math.max(0, Math.min(span - (en[other] || 0), f0 + dx)).toFixed(3);
+        en[key] = v;
+        en[shapeKey] = shape;
       }, { transient: true });
-    }, () => store.snapshot() !== from && store.update(() => {}, { from }));
+      show(v);
+    }, () => {
+      this._readout = null;
+      if (store.snapshot() !== from) store.update(() => {}, { from });
+    });
   }
 
-  // Drag the level line up or down (0–100%).
-  startLevel(e, c) {
+  // Foyer's gain strip: drag up or down to set a clip's level (0–100%), with a % / dB readout.
+  startGain(e, c) {
     if (e.button !== 0) return;
     e.stopPropagation();
+    e.preventDefault();
     store.select({ kind: "clip", id: c.id });
-    const from = store.snapshot(), y0 = e.clientY, v0 = c.volume ?? 1, h = e.currentTarget.parentElement.getBoundingClientRect().height || 40;
+    const from = store.snapshot(), y0 = e.clientY, v0 = c.volume ?? 1, h = Math.max(30, e.currentTarget.closest(".clip").getBoundingClientRect().height);
+    const show = (v) => (this._readout = { id: c.id, side: "gain", text: `${Math.round(v * 100)}% · ${v > 0 ? (20 * Math.log10(v)).toFixed(1) + " dB" : "−∞ dB"}` });
+    show(v0);
     follow((ev) => {
-      const v = Math.max(0, Math.min(1, v0 - (ev.clientY - y0) / h));
-      store.update((p) => (index(p).clips.get(c.id).volume = +v.toFixed(2)), { transient: true });
-    }, () => store.snapshot() !== from && store.update(() => {}, { from }));
+      const v = +Math.max(0, Math.min(1, v0 - (ev.clientY - y0) / h)).toFixed(2);
+      store.update((p) => (index(p).clips.get(c.id).volume = v), { transient: true });
+      show(v);
+    }, () => {
+      this._readout = null;
+      if (store.snapshot() !== from) store.update(() => {}, { from });
+    });
+  }
+
+  // Move a 3-D object's time span, or trim its start or end (snapping like clips). Its keyframes and fades
+  // ride along, since they count from its start.
+  startObj(e, o, mode) {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    store.select({ kind: "object", id: o.id });
+    const from = store.snapshot(), x0 = e.clientX, s0 = objStart(o), d0 = objDur(o, store.project), keys0 = o.keys.map((k) => ({ ...k }));
+    let did = false;
+    follow((ev) => {
+      if (!did && Math.abs(ev.clientX - x0) < 3) return;
+      did = true;
+      this._dragId = o.id;
+      const dx = (ev.clientX - x0) / this.zoom;
+      store.update((p) => {
+        const ob = p.scene.objects.find((x) => x.id === o.id);
+        if (mode === "move") {
+          const raw = Math.max(0, s0 + dx), a = this.snapTime(raw, null, ev.altKey), b = this.snapTime(raw + d0, null, ev.altKey) - d0;
+          ob.start = +Math.max(0, Math.abs(a - raw) <= Math.abs(b - raw) ? a : b).toFixed(3);
+          ob.dur = d0;
+        } else if (mode === "trim-l") {
+          const ns = Math.min(s0 + d0 - MIN, Math.max(0, this.snapTime(s0 + dx, null, ev.altKey)));
+          ob.start = +ns.toFixed(3);
+          ob.dur = +(d0 - (ns - s0)).toFixed(3);
+          ob.keys = keys0.map((k) => ({ ...k, t: +(k.t - (ns - s0)).toFixed(3) })).filter((k) => k.t >= 0);
+        } else {
+          ob.start = s0;
+          ob.dur = +Math.max(MIN, this.snapTime(s0 + d0 + dx, null, ev.altKey) - s0).toFixed(3);
+          ob.keys = keys0.filter((k) => k.t <= ob.dur);
+        }
+        ob.fadeIn = Math.min(ob.fadeIn || 0, ob.dur);
+        ob.fadeOut = Math.min(ob.fadeOut || 0, ob.dur - ob.fadeIn);
+      }, { transient: true });
+    }, () => {
+      this._dragId = null;
+      if (!did) return this.requestUpdate();
+      store.update((p) => {
+        const ob = p.scene.objects.find((x) => x.id === o.id);
+        p.duration = Math.max(p.duration, Math.ceil(ob.start + ob.dur));
+      }, { from });
+    });
   }
 
   contentPoint(ev) {

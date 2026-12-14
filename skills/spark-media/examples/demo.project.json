@@ -145,6 +145,11 @@
      "fit": "cover",
      "space": "overlay",
      "volume": 1,
+     "fadeIn": 0,
+     "fadeOut": 0.5,
+     "fadeInShape": "linear",
+     "fadeOutShape": "linear",
+     "fadeColor": "#000000",
      "keys": []
     }
    ]
@@ -221,6 +226,13 @@
     "map": null,
     "color": "#ffffff",
     "unlit": false,
+    "start": 0,
+    "dur": 10,
+    "fadeIn": 1,
+    "fadeOut": 0,
+    "fadeInShape": "smooth",
+    "fadeOutShape": "linear",
+    "fadeColor": null,
     "position": [
      0,
      0,
@@ -252,6 +264,8 @@
     "map": "m_anim",
     "color": "#ffffff",
     "unlit": true,
+    "start": 2,
+    "dur": 6,
     "position": [
      1.6,
      0.4,

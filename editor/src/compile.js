@@ -3,9 +3,11 @@
 //
 //   tracks   -> layers (bottom track first, so the top track draws on top); the 3-D scene goes beneath
 //   clips    -> show/hide at their start/end, play/stop (from the trimmed in-point), keyframe tweens
+//   fades    -> tweens of the layer's `fade` (sound) and `alpha` (picture) multipliers, or a colour
+//               overlay layer for fades to a colour; objects tween their node `alpha` or `color`
 //   links    -> transition tweens where the second clip starts (the first is held until it's done)
-//   objects  -> scene nodes with keyframe tweens; the camera likewise
-import { CLIP_KEYS, AUDIO_KEYS, VIDEO_KEYS, OBJECT_KEYS, CAMERA_KEYS, end } from "./project.js";
+//   objects  -> scene nodes shown for their time span, with keyframe tweens; the camera likewise
+import { CLIP_KEYS, AUDIO_KEYS, VIDEO_KEYS, OBJECT_KEYS, CAMERA_KEYS, SHAPE_EASE, end, objStart, objDur } from "./project.js";
 
 const rad = (deg) => deg.map((d) => +((d * Math.PI) / 180).toFixed(5));
 const r3 = (v) => +(+v).toFixed(3);
@@ -35,18 +37,23 @@ function keyTweens(push, target, keys, offset, props, map = (p, v) => v) {
   }
 }
 
-// A clip's fade in/out, on its layer's `fade` (multiplied into the level, so it never fights volume keys).
-function fades(push, id, c) {
-  const fi = Math.min(c.fadeIn || 0, c.dur), fo = Math.min(c.fadeOut || 0, c.dur - fi);
+// The fade in/out lengths of a clip or object spanning `dur` seconds, kept from overlapping.
+function fadeSpan(f, dur) {
+  const fi = Math.max(0, Math.min(f.fadeIn || 0, dur)), fo = Math.max(0, Math.min(f.fadeOut || 0, dur - fi));
+  return { fi, fo, ei: SHAPE_EASE[f.fadeInShape] || "linear", eo: SHAPE_EASE[f.fadeOutShape] || "linear" };
+}
+
+// Fades on a multiplier prop (`fade` for sound, `alpha` for picture), from 0 up and back down to 0.
+function fadeProp(push, target, prop, f, start, dur) {
+  const { fi, fo, ei, eo } = fadeSpan(f, dur);
   if (fi > 0) {
-    push({ at: r3(c.start), do: "set", target: id, to: { fade: 0 } });
-    push({ at: r3(c.start), do: "tween", target: id, dur: r3(fi), ease: "linear", to: { fade: 1 } });
+    push({ at: r3(start), do: "set", target, to: { [prop]: 0 } });
+    push({ at: r3(start), do: "tween", target, dur: r3(fi), ease: ei, to: { [prop]: 1 } });
   }
-  if (fo > 0) push({ at: r3(end(c) - fo), do: "tween", target: id, dur: r3(fo), ease: "linear", to: { fade: 0 } });
+  if (fo > 0) push({ at: r3(start + dur - fo), do: "tween", target, dur: r3(fo), ease: eo, to: { [prop]: 0 } });
 }
 
 export function compile(p, src) {
-  const [W, H] = p.size;
   const m = {
     spark: 1,
     title: p.title,
@@ -69,8 +76,10 @@ export function compile(p, src) {
   if (sc.objects.length) {
     const nodes = [];
     for (const o of sc.objects) {
+      const id = "scene." + o.id, start = objStart(o), dur = objDur(o, p);
       const node = { id: o.id, mesh: o.mesh, color: o.color, position: o.position, rotation: rad(o.rotation), scale: o.scale, opacity: o.opacity };
       if (o.unlit) node.unlit = true;
+      if (start > 0.001) node.visible = false;
       const glb = media.get(o.mesh);
       if (glb) {
         node.mesh = "glb_" + o.mesh;
@@ -80,10 +89,18 @@ export function compile(p, src) {
       if (tex && src(o.map)) {
         node.map = "tex_" + o.id;
         m.assets[node.map] = { src: src(o.map), type: tex.type === "gif" ? "image" : tex.type, animated: tex.type === "gif" || undefined, loop: true, muted: true };
-        if (tex.type === "video") push({ at: 0, do: "play", target: node.map });
+        if (tex.type === "video") push({ at: r3(start), do: "play", target: node.map });
       }
       nodes.push(node);
-      keyTweens(push, "scene." + o.id, o.keys, 0, OBJECT_KEYS, (k, v) => (k === "rotation" ? rad(v) : v));
+      // Its time span, then its keyframes (times from its start), then its fades.
+      if (start > 0.001) push({ at: r3(start), do: "show", target: id });
+      if (start + dur < p.duration - 0.001) push({ at: r3(start + dur), do: "hide", target: id });
+      keyTweens(push, id, o.keys, start, OBJECT_KEYS, (k, v) => (k === "rotation" ? rad(v) : v));
+      if (o.fadeColor) {
+        const { fi, fo, ei, eo } = fadeSpan(o, dur);
+        if (fi > 0) (push({ at: r3(start), do: "set", target: id, to: { color: o.fadeColor } }), push({ at: r3(start), do: "tween", target: id, dur: r3(fi), ease: ei, to: { color: o.color } }));
+        if (fo > 0) push({ at: r3(start + dur - fo), do: "tween", target: id, dur: r3(fo), ease: eo, to: { color: o.fadeColor } });
+      } else fadeProp(push, id, "alpha", o, start, dur);
     }
     const cam = sc.camera;
     m.layers.push({ id: "scene", scene: { camera: { position: cam.position, target: cam.target, fov: cam.fov }, light: sc.light, background: sc.background || undefined, nodes } });
@@ -114,16 +131,18 @@ export function compile(p, src) {
         push({ at: r3(c.start), do: "play", target: id, from: r3(c.in) });
         push({ at: r3(stop), do: "stop", target: id });
         keyTweens(push, id, c.keys, c.start, AUDIO_KEYS);
-        fades(push, id, c);
+        fadeProp(push, id, "fade", c, c.start, c.dur);
         continue;
       }
+      const video = md?.type === "video";
       const L = { id, x: c.x, y: c.y, w: c.w, h: c.h, opacity: c.opacity, scale: c.scale, rotate: c.rotate, visible: false };
       if (c.kind === "text") Object.assign(L, { text: c.text, style: textStyle(c.style) });
       else {
-        m.assets[id] = { src: src(c.media), type: md.type === "gif" ? "image" : md.type, animated: md.type === "gif" || undefined, loop: c.loop || undefined, ...(md.type === "video" ? sound : {}) };
-        Object.assign(L, { asset: id, fit: c.fit || "cover" }, md.type === "video" ? { volume: c.volume ?? 1 } : {});
+        m.assets[id] = { src: src(c.media), type: md.type === "gif" ? "image" : md.type, animated: md.type === "gif" || undefined, loop: c.loop || undefined, ...(video ? sound : {}) };
+        Object.assign(L, { asset: id, fit: c.fit || "cover" }, video ? { volume: c.volume ?? 1 } : {});
       }
-      if (c.space === "world" && sc.objects.length) Object.assign(L, { space: "world", ...(c.depth ? { depth: c.depth } : {}) });
+      const world = c.space === "world" && sc.objects.length ? { space: "world", ...(c.depth ? { depth: c.depth } : {}) } : {};
+      Object.assign(L, world);
       m.layers.push(L);
       push({ at: r3(c.start), do: "show", target: id });
       if (stop < p.duration) push({ at: r3(stop), do: "hide", target: id });
@@ -131,12 +150,32 @@ export function compile(p, src) {
         push({ at: r3(c.start), do: "play", target: id, from: r3(c.in) });
         if (stop < p.duration) push({ at: r3(stop), do: "stop", target: id });
       }
-      keyTweens(push, id, c.keys, c.start, md?.type === "video" ? VIDEO_KEYS : CLIP_KEYS);
-      if (md?.type === "video") fades(push, id, c);
+      const props = video ? VIDEO_KEYS : CLIP_KEYS;
+      keyTweens(push, id, c.keys, c.start, props);
+      if (video) fadeProp(push, id, "fade", c, c.start, c.dur); // a video clip's fades fade its sound too
+      if (!c.fadeColor) fadeProp(push, id, "alpha", c, c.start, c.dur);
+      else {
+        // Fade to (or from) a colour: a solid layer over the clip, following its box and keyframed motion.
+        const ov = id + "__fade", { fi, fo, ei, eo } = fadeSpan(c, c.dur);
+        m.layers.push({ id: ov, text: "", x: c.x, y: c.y, w: c.w, h: c.h, scale: c.scale, rotate: c.rotate, opacity: 0, visible: false,
+          style: { background: c.fadeColor, textShadow: "none" }, ...world });
+        keyTweens(push, ov, c.keys, c.start, ["x", "y", "w", "h", "scale", "rotate"]);
+        if (fi > 0) {
+          push({ at: r3(c.start), do: "show", target: ov });
+          push({ at: r3(c.start), do: "set", target: ov, to: { opacity: 1 } });
+          push({ at: r3(c.start), do: "tween", target: ov, dur: r3(fi), ease: ei, to: { opacity: 0 } });
+        }
+        if (fo > 0) {
+          push({ at: r3(end(c) - fo), do: "show", target: ov });
+          push({ at: r3(end(c) - fo), do: "tween", target: ov, dur: r3(fo), ease: eo, to: { opacity: 1 } });
+        }
+        if (fi > 0 || fo > 0) push({ at: r3(stop), do: "hide", target: ov });
+      }
     }
   }
 
   // ---- transitions, after the clips' own events so they win at the same instant
+  const [W] = p.size;
   for (const l of links) {
     if (l.type === "cut") continue;
     const a = clips.get(l.from), b = clips.get(l.to), at = r3(b.start), dur = r3(Math.max(0.05, l.dur));

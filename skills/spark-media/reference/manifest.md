@@ -71,6 +71,7 @@ All of these are base values, animatable with `set` or `tween` unless marked oth
 | `text` | | Text layers: the text (newlines allowed). Change it with `set`, not `tween`. |
 | `volume` | `1` | Audio/video layers: 0–1, the clip's level, multiplied into the asset's volume. Keyframe it to automate the level. |
 | `fade` | `1` | Audio/video layers: 0–1, a second multiplier for fades in and out (so fades never fight `volume` keyframes). The heard level is asset `volume` × layer `volume` × layer `fade` × the viewer's slider. |
+| `alpha` | `1` | Any layer: 0–1, multiplied into `opacity` when drawn. Fades in and out go here so they never fight `opacity` keyframes or transitions. |
 | `fit` | `cover` | Not animatable. Media layers: CSS `object-fit` (`cover`, `contain`, `fill`, `none`, `scale-down`). |
 | `style` | | Not animatable. A CSS style object (camelCase keys) applied to the layer element. |
 | `space` | `overlay` | Not animatable. `overlay` stays on screen. `world` pins the 2-D layer into the 3-D scene (see below). |
@@ -124,7 +125,7 @@ the plane.
   - `unlit` uses full brightness with no shading. Use it for screens and video.
   - `rotation` is Euler angles in **radians**, applied X, then Y, then Z.
   - `scale` is a number or `[x, y, z]`.
-  - `opacity` and `visible` work as on layers.
+  - `opacity`, `alpha` (a fade multiplier) and `visible` work as on layers. `show` and `hide` events give a node a time span.
 - **Supported:** GLB only, with node transforms and `baseColorFactor` colours. Textures inside GLBs, skins
   and morph targets aren't supported.
 
@@ -148,8 +149,8 @@ the plane.
 - `play` and `stop` take an asset id.
 
 **Animatable props:**
-- layers: `x y w h opacity scale rotate volume fade`, plus `text` and `visible` with `set`
-- nodes: `position rotation scale color opacity`, plus `mesh`, `map`, `unlit` and `visible` with `set`
+- layers: `x y w h opacity scale rotate volume fade alpha`, plus `text` and `visible` with `set`
+- nodes: `position rotation scale color opacity alpha`, plus `mesh`, `map`, `unlit` and `visible` with `set`
 - cameras: `position target fov`
 
 **Eases:** `linear`, `in`, `out`, `inOut` (cubic), `outBack` (overshoot), `outBounce` and `outElastic`.

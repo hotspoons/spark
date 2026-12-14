@@ -40,7 +40,8 @@ Older `.spark-project.json` files (a single JSON with `mediaData: { id: dataURI 
       { "id": "c_photo", "kind": "media", "media": "m_photo", "start": 0, "dur": 3, "in": 0, "loop": false,
         "x": 0, "y": 0, "w": 960, "h": 540, "opacity": 1, "scale": 1, "rotate": 0, "fit": "cover", "space": "overlay", "volume": 1, "keys": [] },
       { "id": "c_clip", "kind": "media", "media": "m_clip", "start": 3, "dur": 3.5, "in": 0.5, "loop": false,
-        "x": 0, "y": 0, "w": 960, "h": 540, "opacity": 1, "scale": 1, "rotate": 0, "fit": "cover", "space": "overlay", "volume": 1, "keys": [] } ] },
+        "x": 0, "y": 0, "w": 960, "h": 540, "opacity": 1, "scale": 1, "rotate": 0, "fit": "cover", "space": "overlay", "volume": 1,
+        "fadeIn": 0, "fadeOut": 0.5, "fadeInShape": "linear", "fadeOutShape": "linear", "fadeColor": "#000000", "keys": [] } ] },
     { "id": "t_audio", "name": "Audio 1", "type": "audio", "muted": false, "hidden": false, "clips": [
       { "id": "c_song", "kind": "media", "media": "m_song", "start": 0, "dur": 6, "in": 0, "loop": false,
         "volume": 0.8, "fadeIn": 0.5, "fadeOut": 1.5, "muted": false, "keys": [] } ] }
@@ -51,10 +52,11 @@ Older `.spark-project.json` files (a single JSON with `mediaData: { id: dataURI 
     "camera": { "position": [0, 0.3, 4], "target": [0, 0, 0], "fov": 50,
                 "keys": [ { "t": 4, "ease": "inOut", "position": [1.5, 0.6, 3.5] } ] },
     "objects": [
-      { "id": "o_gem", "name": "gem", "mesh": "m_gem", "map": null, "color": "#ffffff", "unlit": false,
+      { "id": "o_gem", "name": "gem", "mesh": "m_gem", "map": null, "color": "#ffffff", "unlit": false, "start": 0, "dur": 10,
+        "fadeIn": 1, "fadeOut": 0, "fadeInShape": "smooth", "fadeOutShape": "linear", "fadeColor": null,
         "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": 1, "opacity": 1,
         "keys": [ { "t": 6, "ease": "linear", "rotation": [0, 360, 0] } ] },
-      { "id": "o_tv", "name": "TV", "mesh": "plane", "map": "m_anim", "color": "#ffffff", "unlit": true,
+      { "id": "o_tv", "name": "TV", "mesh": "plane", "map": "m_anim", "color": "#ffffff", "unlit": true, "start": 2, "dur": 6,
         "position": [1.6, 0.4, -1], "rotation": [0, -20, 0], "scale": 1.5, "opacity": 1, "keys": [] }
     ] },
   "created": 1765700000000, "modified": 1765700000000
@@ -80,7 +82,7 @@ Older `.spark-project.json` files (a single JSON with `mediaData: { id: dataURI 
     are seconds, and `muted` silences the clip. Tracks have `volume` (track level) and `muted`; for video
     tracks that mutes the videos' soundtracks. Video media may carry `hasAudio: false` (no soundtrack found).
 - **keys:**
-  - `t` is relative to the clip's start (absolute for objects and the camera). Each key holds only the
+  - `t` is relative to the clip's or object's start (absolute for the camera). Each key holds only the
     props it changes, plus an optional `ease`.
   - Keyable props: clips `x y w h opacity scale rotate` (video clips also `volume`; audio clips: `volume`), objects
     `position rotation scale color opacity`, and the camera `position target fov`.
@@ -92,6 +94,11 @@ Older `.spark-project.json` files (a single JSON with `mediaData: { id: dataURI 
 - **links:**
   - `from` and `to` are clip ids of the same kind (visual or audio). `type` is `crossfade`, `slide`, `zoom` or `cut`.
   - They run at the `to` clip's start for `dur` seconds (see the transitions recipe).
+- **fades** (every clip and object): `fadeIn` and `fadeOut` in seconds, `fadeInShape` and `fadeOutShape`
+  (`linear`, `fast`, `slow` or `smooth`) and `fadeColor` (null fades to transparent; a colour such as
+  `"#000000"` fades to black). Audio clips fade their sound, and video clips fade picture and sound.
+- **object time spans:** `start` and `dur` (seconds), when the object is in the scene. Its keyframe `t`
+  counts from `start`. Older projects without them span the whole spark.
 - **space:** a visual clip with `space: "world"` (and an optional `depth`) is pinned into the scene.
   This needs at least one object.
 - **ids:** any unique strings. The editor uses short random ids such as `c3k9x2a`.

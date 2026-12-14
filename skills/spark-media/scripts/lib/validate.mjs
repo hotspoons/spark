@@ -2,8 +2,8 @@
 const EASES = ["linear", "in", "out", "inOut", "outBack", "outBounce", "outElastic"];
 const DOS = ["set", "tween", "show", "hide", "play", "stop", "cue"];
 const PRIMS = ["box", "plane", "sphere"];
-const LAYER_PROPS = ["x", "y", "w", "h", "opacity", "scale", "rotate", "visible", "text", "volume", "fade"];
-const NODE_PROPS = ["mesh", "map", "color", "unlit", "position", "rotation", "scale", "opacity", "visible"];
+const LAYER_PROPS = ["x", "y", "w", "h", "opacity", "scale", "rotate", "visible", "text", "volume", "fade", "alpha"];
+const NODE_PROPS = ["mesh", "map", "color", "unlit", "position", "rotation", "scale", "opacity", "alpha", "visible"];
 const CAMERA_PROPS = ["position", "target", "fov"];
 const EXT = [[/^data:image\/|\.(png|jpe?g|gif|webp|avif|svg)(\?|#|$)/i, "image"], [/^data:video\/|\.(mp4|webm|mov|ogv|m4v)(\?|#|$)/i, "video"],
   [/^data:audio\/|\.(mp3|wav|ogg|oga|m4a|flac|opus)(\?|#|$)/i, "audio"], [/^data:model\/|\.glb(\?|#|$)/i, "model"]];

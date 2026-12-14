@@ -6,6 +6,7 @@ import * as act from "../actions.js";
 import { icon } from "../foyer/icons.js";
 import { confirmDelete } from "./dialogs.js";
 import { toast } from "../foyer/toast.js";
+import { showContextMenu } from "../foyer/context-menu.js";
 import { base } from "./styles.js";
 
 export const DRAG_TYPE = "application/x-spark-item";
@@ -149,7 +150,8 @@ class Palette extends LitElement {
   item(m) {
     const thumb = m.thumb ? `background-image:url(${m.thumb})` : "";
     return html`
-      <div class="item" draggable="true" title="${m.name}: drag onto the timeline" @dragstart=${(e) => this.drag(e, { media: m.id })} @dragend=${() => (window.__sparkDrag = null)}>
+      <div class="item" draggable="true" title="${m.name}: drag onto the timeline" @dragstart=${(e) => this.drag(e, { media: m.id })} @dragend=${() => (window.__sparkDrag = null)}
+          @contextmenu=${(e) => this.itemMenu(e, m)}>
         <div class="thumb ${m.type}" style=${thumb}>
           ${m.type === "audio" ? this.wave(m.peaks) : m.type === "model" ? icon("cube", 30) : ""}
         </div>
@@ -163,6 +165,22 @@ class Palette extends LitElement {
           <div class="sub">${icon(TYPE_ICON[m.type], 11)} ${m.duration ? time(m.duration) : m.width ? `${m.width}×${m.height}` : m.triangles ? `${m.triangles} tris` : ""}</div>
         </div>
       </div>`;
+  }
+
+  itemMenu(e, m) {
+    e.preventDefault();
+    const model = m.type === "model", visual = ["image", "gif", "video"].includes(m.type);
+    showContextMenu(e, [
+      { heading: m.name },
+      { label: model ? "Add to the 3-D scene" : "Add at the playhead", icon: "plus", action: () => act.addClip(m.id, null, store.time) },
+      ...(!model ? [{ label: "Add at the playhead on a new track", icon: "queue-list", action: () => act.addClip(m.id, act.addTrack(act.trackTypeFor(m)).id, store.time) }] : []),
+      ...(visual ? [{ label: "Use as a texture on a new plane", icon: "square-3-stack-3d", action: () => {
+        const o = act.addObject("plane", m.name.replace(/\.\w+$/, ""));
+        store.update((p) => Object.assign(p.scene.objects.find((x) => x.id === o.id), { map: m.id, unlit: true, color: "#ffffff" }));
+      } }] : []),
+      { separator: true },
+      { label: "Remove from the project", icon: "trash", tone: "danger", action: async () => (await confirmDelete(m.name)) && act.removeMedia(m.id) },
+    ]);
   }
 
   shape(label, ico, payload, add) {

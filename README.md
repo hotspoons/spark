@@ -25,16 +25,22 @@ self-contained file). Use the library straight from Pages with
   - Split clips with S and duplicate them with Ctrl/⌘ + D.
 - **Transitions:** drag from a clip's right-hand node onto another clip to link them, then pick crossfade,
   slide, zoom or cut and a duration. Audio links crossfade.
-- **Sound:** audio clips and the soundtracks of video clips have a level (drag the yellow line on the clip, or
-  use the inspector's fader), fade in and fade out (drag the handles at the clip's top corners), and mute.
+- **Fades, Foyer-style:** drag the triangles at the top corners of any clip or 3-D object inward to fade in or
+  out. Alt+drag changes the curve, and Shift+click clears. Visual clips and objects fade to transparent or to
+  a colour (fade to black, white or any colour), and video clips fade their sound too.
+- **Sound:** audio clips and the soundtracks of video clips have a level (drag the gain strip along the clip's
+  top, or use the inspector's fader) and mute.
   Tracks have a level slider and mute in their header. Video soundtracks are detected on import and drawn as a
   waveform.
 - **Themes:** dim, dark (the default), light or auto, from the moon/sun button in the top bar.
 - **Keyframes:** press K (or "◆ Key") to key a clip's position, size, scale, rotation and opacity (plus the
   level for video and audio clips) at the playhead. Pick each keyframe's easing. Selecting a keyframe makes the
   inspector and the preview's drag box edit that keyframe.
-- **3-D scene:** boxes, spheres, planes and GLB models (textured with an image, GIF or video), each a
-  keyframe row on the timeline, plus a keyframed camera. 2-D clips can be overlays or pinned in the scene.
+- **3-D scene:** boxes, spheres, planes and GLB models (textured with an image, GIF or video). Each is a bar on
+  the timeline that you can move, trim (when it appears and disappears), fade and keyframe, plus a keyframed
+  camera.
+- **Right-click** anything for its options: clips (split, loop, mute, fades, fade colour), tracks, empty lanes,
+  3-D objects, the camera, transitions and library items. 2-D clips can be overlays or pinned in the scene.
 - **Preview:** a live Spark player that follows the playhead. Drag or resize the selected clip right on it.
 - **Saving:** undo/redo, autosave to the browser, a project list, and **`.spark` project files**: one zip
   holding `project.json` and the media, which opens with Project > Open project file (or by dropping it on the

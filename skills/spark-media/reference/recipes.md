@@ -114,6 +114,33 @@ previous one, using that keyframe's ease. Keyframe times are relative to the cli
 - **Eases:** `linear in out inOut outBack outBounce outElastic`.
 - **Hand-written sparks** can skip the zero-length first tween. Start from the base props and chain.
 
+## Fades (the corner triangles)
+
+Every clip and 3-D object has a fade in and a fade out, set by dragging the triangles at its top corners on
+the timeline (Alt+drag cycles the curve, Shift+click clears). Curves compile to eases: `linear`, `fast` →
+`out`, `slow` → `in`, `smooth` → `inOut`.
+
+```jsonc
+// Picture fade to transparent: the layer's alpha (clip 2–6 s, in 1 s fast, out 0.5 s linear)
+{ "at": 2,   "do": "set",   "target": "c1", "to": { "alpha": 0 } },
+{ "at": 2,   "do": "tween", "target": "c1", "dur": 1,   "ease": "out",    "to": { "alpha": 1 } },
+{ "at": 5.5, "do": "tween", "target": "c1", "dur": 0.5, "ease": "linear", "to": { "alpha": 0 } }
+
+// Fade to (or from) a colour: a solid layer right above the clip, with the same box (and box keyframes)
+{ "id": "c1__fade", "text": "", "x": 0, "y": 0, "w": 960, "h": 540, "opacity": 0, "visible": false, "style": { "background": "#000000", "textShadow": "none" } },
+{ "at": 2,   "do": "show",  "target": "c1__fade" },
+{ "at": 2,   "do": "set",   "target": "c1__fade", "to": { "opacity": 1 } },
+{ "at": 2,   "do": "tween", "target": "c1__fade", "dur": 1, "to": { "opacity": 0 } },      // fade in from black
+{ "at": 5.5, "do": "tween", "target": "c1__fade", "dur": 0.5, "to": { "opacity": 1 } },    // fade out to black
+{ "at": 6,   "do": "hide",  "target": "c1__fade" }
+```
+
+- **Sound:** audio clips fade their layer's `fade` the same way. Video clips fade both picture and sound.
+- **3-D objects:** fade their node's `alpha`, or for a colour, tween the node's `color` to that colour and
+  back.
+- **Crossfades:** overlap two clips and fade one out while the other fades in (to transparent), or link
+  them with a crossfade transition.
+
 ## Text clips
 
 The editor's text style maps to CSS:
@@ -193,6 +220,10 @@ Editor objects are scene nodes. The editor shows rotation in degrees; the manife
   ```
 - **Continuous spin:** one linear tween to a large angle, such as `{ "rotation": [0, 12.566, 0] }` over the
   whole duration (two turns).
+
+**Object time spans:** an object can appear and disappear like a clip. Give its node `"visible": false` and
+add `{ "at": start, "do": "show", "target": "scene.o1" }` and `{ "at": end, "do": "hide", ... }`. In editor
+projects, objects have `start` and `dur`, and their keyframe times count from `start`.
 
 ## The camera
 

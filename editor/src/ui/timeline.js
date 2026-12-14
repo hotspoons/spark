@@ -5,19 +5,19 @@ import { LitElement, html, svg } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { store } from "../store.js";
 import * as act from "../actions.js";
-import { index, end, hasSound } from "../project.js";
+import { index, end, hasSound, objStart, objDur } from "../project.js";
 import { icon } from "../foyer/icons.js";
 import { showContextMenu } from "../foyer/context-menu.js";
 import { DRAG_TYPE } from "./palette.js";
 import { timelineStyles, RULER, HEAD } from "./timeline.styles.js";
 import { DragMixin } from "./timeline-drag.js";
 
-const H = { visual: 56, audio: 52, group: 24, object: 30, camera: 30, add: 40 };
+const H = { visual: 56, audio: 52, group: 24, object: 34, camera: 30, add: 40 };
 const NICE = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300];
 const label = (t, step) => (t >= 60 ? `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, "0")}` : `${step < 1 ? t.toFixed(1) : Math.round(t)}s`);
 
 class Timeline extends DragMixin(LitElement) {
-  static properties = { zoom: { state: true }, snap: { state: true }, _drop: { state: true }, _rename: { state: true }, _rubber: { state: true } };
+  static properties = { zoom: { state: true }, snap: { state: true }, _drop: { state: true }, _rename: { state: true }, _rubber: { state: true }, _readout: { state: true } };
   static styles = timelineStyles;
 
   constructor() {
@@ -123,31 +123,117 @@ class Timeline extends DragMixin(LitElement) {
     act.addClip(pl.media || null, trackId, d?.t ?? this.timeAt(e.clientX));
   }
 
-  // ---------- menus
+  // ---------- menus (right-click)
+  fadeItems(sel, f) {
+    const set = (patch) => act.setFade(sel, patch);
+    return [
+      { heading: "Fades" },
+      { label: "Fade in 1 s", icon: "chevron-right", action: () => set({ fadeIn: 1 }) },
+      { label: "Fade out 1 s", icon: "chevron-left", action: () => set({ fadeOut: 1 }) },
+      { label: "Fade in and out 0.5 s", icon: "arrows-pointing-in", action: () => set({ fadeIn: 0.5, fadeOut: 0.5 }) },
+      ...(sel.kind === "clip" && store.project.tracks.find((t) => t.clips.some((c) => c.id === sel.id))?.type === "audio" ? [] : [
+        { label: `Fade to transparent${!f.fadeColor ? "  ✓" : ""}`, icon: "eye-slash", action: () => set({ fadeColor: null }) },
+        { label: `Fade to black${f.fadeColor === "#000000" ? "  ✓" : ""}`, icon: "moon", action: () => set({ fadeColor: "#000000" }) },
+        { label: `Fade to white${f.fadeColor === "#ffffff" ? "  ✓" : ""}`, icon: "sun", action: () => set({ fadeColor: "#ffffff" }) },
+      ]),
+      { label: `Curve: ${f.fadeInShape || "linear"} → ${act.nextShape(f.fadeInShape)}`, icon: "arrow-path", disabled: !f.fadeIn && !f.fadeOut,
+        action: () => set({ fadeInShape: act.nextShape(f.fadeInShape), fadeOutShape: act.nextShape(f.fadeInShape) }) },
+      { label: "Clear fades", icon: "x-mark", disabled: !f.fadeIn && !f.fadeOut, action: () => set({ fadeIn: 0, fadeOut: 0 }) },
+    ];
+  }
+
   clipMenu(e, c, t) {
     e.preventDefault();
+    e.stopPropagation();
     store.select({ kind: "clip", id: c.id });
+    const m = act.mediaById(c.media), toggle = (k) => store.update((p) => (index(p).clips.get(c.id)[k] = !c[k]));
     showContextMenu(e, [
-      { heading: c.kind === "text" ? "Text clip" : act.mediaById(c.media)?.name || "Clip" },
+      { heading: c.kind === "text" ? `Text: ${c.text.slice(0, 24)}` : m?.name || "Clip" },
       { label: "Split at playhead", icon: "scissors", shortcut: "S", action: act.splitAtPlayhead },
       { label: "Add keyframe at playhead", icon: "plus", shortcut: "K", action: act.addKeyframe },
       { label: "Duplicate", icon: "document-duplicate", shortcut: "Ctrl+D", action: act.duplicateSelection },
-      ...(c.kind === "media" && t.type === "visual" ? [{ label: c.loop ? "Stop looping" : "Loop media", icon: "loop", action: () => store.update((p) => (index(p).clips.get(c.id).loop = !c.loop)) }] : []),
+      ...(c.kind === "media" && m?.type !== "image" ? [{ label: c.loop ? "Stop looping" : "Loop media", icon: "loop", action: () => toggle("loop") }] : []),
+      ...(hasSound(c, t, m) ? [{ label: c.muted ? "Unmute clip" : "Mute clip", icon: c.muted ? "speaker-wave" : "speaker-x-mark", action: () => toggle("muted") },
+        { label: "Reset level to 100%", icon: "adjustments-vertical", disabled: (c.volume ?? 1) === 1, action: () => store.update((p) => (index(p).clips.get(c.id).volume = 1)) }] : []),
+      ...this.fadeItems({ kind: "clip", id: c.id }, c),
       { separator: true },
-      { label: "Delete", icon: "trash", tone: "danger", shortcut: "Del", action: act.deleteSelection },
+      { label: "Delete clip", icon: "trash", tone: "danger", shortcut: "Del", action: act.deleteSelection },
     ]);
   }
+
+  objectMenu(e, o) {
+    e.preventDefault();
+    e.stopPropagation();
+    store.select({ kind: "object", id: o.id });
+    showContextMenu(e, [
+      { heading: `3-D object: ${o.name}` },
+      { label: "Add keyframe at playhead", icon: "plus", shortcut: "K", action: act.addKeyframe },
+      { label: "Start at playhead", icon: "arrow-right-end-on-rectangle", action: () => store.update((p) => { const x = p.scene.objects.find((y) => y.id === o.id), e0 = objStart(x) + objDur(x, p); x.start = Math.min(+store.time.toFixed(2), e0 - 0.1); x.dur = +(e0 - x.start).toFixed(3); }) },
+      { label: "End at playhead", icon: "arrow-down-left-on-square", action: () => store.update((p) => { const x = p.scene.objects.find((y) => y.id === o.id); x.dur = Math.max(0.1, +(store.time - objStart(x)).toFixed(3)); }) },
+      { label: "Span the whole spark", icon: "arrows-pointing-out", action: () => store.update((p) => { const x = p.scene.objects.find((y) => y.id === o.id); x.start = 0; x.dur = p.duration; }) },
+      { label: "Duplicate", icon: "document-duplicate", shortcut: "Ctrl+D", action: act.duplicateSelection },
+      ...this.fadeItems({ kind: "object", id: o.id }, o),
+      { separator: true },
+      { label: "Delete object", icon: "trash", tone: "danger", shortcut: "Del", action: act.deleteSelection },
+    ]);
+  }
+
+  cameraMenu(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    store.select({ kind: "camera", id: "camera" });
+    showContextMenu(e, [
+      { heading: "Camera" },
+      { label: "Add keyframe at playhead", icon: "plus", shortcut: "K", action: act.addKeyframe },
+      { label: "Clear camera keyframes", icon: "x-mark", disabled: !store.project.scene.camera.keys.length, action: () => store.update((p) => (p.scene.camera.keys = [])) },
+    ]);
+  }
+
+  laneMenu(e, t) {
+    if (e.target.closest(".clip")) return;
+    e.preventDefault();
+    const at = +this.timeAt(e.clientX).toFixed(2);
+    showContextMenu(e, [
+      { heading: `${t.name} · ${at.toFixed(2)}s` },
+      ...(t.type === "visual" ? [{ label: "Add text here", icon: "pencil-square", action: () => act.addClip(null, t.id, at) }] : []),
+      { label: "Move playhead here", icon: "clock", action: () => store.seek(at) },
+      { separator: true },
+      { label: "Add video track", icon: "computer-desktop", action: () => act.addTrack("visual") },
+      { label: "Add audio track", icon: "musical-note", action: () => act.addTrack("audio") },
+      { label: "Track settings", icon: "cog-6-tooth", action: () => store.select({ kind: "track", id: t.id }) },
+    ]);
+  }
+
+  linkMenu(e, l) {
+    e.preventDefault();
+    e.stopPropagation();
+    store.select({ kind: "link", id: l.id });
+    const set = (patch) => store.update((p) => Object.assign(p.links.find((x) => x.id === l.id), patch));
+    showContextMenu(e, [
+      { heading: "Transition" },
+      ...["crossfade", "slide", "zoom", "cut"].map((type) => ({ label: `${type[0].toUpperCase() + type.slice(1)}${l.type === type ? "  ✓" : ""}`, icon: "arrow-right", action: () => set({ type }) })),
+      { separator: true },
+      ...[0.5, 1, 2].map((d) => ({ label: `Duration ${d} s${l.dur === d ? "  ✓" : ""}`, icon: "clock", action: () => set({ dur: d }) })),
+      { separator: true },
+      { label: "Remove transition", icon: "trash", tone: "danger", action: act.deleteSelection },
+    ]);
+  }
+
   trackMenu(e, t) {
     e.preventDefault();
     store.select({ kind: "track", id: t.id });
-    const i = store.project.tracks.indexOf(t);
+    const i = store.project.tracks.indexOf(t), toggle = (k) => store.update((p) => (p.tracks.find((x) => x.id === t.id)[k] = !t[k]));
     const move = (d) => store.update((p) => { const a = p.tracks, j = i + d; if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; });
     showContextMenu(e, [
-      { heading: t.name },
+      { heading: `${t.type === "audio" ? "Audio" : "Video"} track: ${t.name}` },
       { label: "Rename", icon: "pencil-square", action: () => (this._rename = t.id) },
+      ...(t.type === "visual" ? [{ label: t.hidden ? "Show track" : "Hide track", icon: t.hidden ? "eye" : "eye-slash", action: () => toggle("hidden") }] : []),
+      { label: t.muted ? "Unmute" : "Mute", icon: t.muted ? "speaker-wave" : "speaker-x-mark", action: () => toggle("muted") },
+      { label: "Reset level to 100%", icon: "adjustments-vertical", disabled: (t.volume ?? 1) === 1, action: () => store.update((p) => (p.tracks.find((x) => x.id === t.id).volume = 1)) },
       { label: "Move up (draws above)", icon: "arrow-up", disabled: i === 0, action: () => move(-1) },
       { label: "Move down", icon: "arrow-down", disabled: i === store.project.tracks.length - 1, action: () => move(1) },
       { separator: true },
+      { label: `Add ${t.type === "audio" ? "audio" : "video"} track`, icon: "plus", action: () => act.addTrack(t.type) },
       { label: "Delete track", icon: "trash", tone: "danger", action: act.deleteSelection },
     ]);
   }
@@ -175,21 +261,41 @@ class Timeline extends DragMixin(LitElement) {
     return svg`<svg class="wave" viewBox="0 0 ${n} 20" preserveAspectRatio="none"><path d=${d.join("")} stroke="currentColor" stroke-width="1.4" vector-effect="non-scaling-stroke"/></svg>`;
   }
 
-  // A clip's sound: the level line (drag it up or down) and fade ramps with handles at its top corners
-  // (drag them inward), as in a DAW.
-  envelope(c, w) {
-    const lvl = c.muted ? 0 : c.volume ?? 1, y = (1 - lvl) * 100;
-    const fi = Math.min(this.x(c.fadeIn || 0), w), fo = Math.min(this.x(c.fadeOut || 0), w - fi);
-    const line = `M0 100L${fi} ${y}L${w - fo} ${y}L${w} 100`;
-    return html`<div class="env ${c.muted ? "muted" : ""}">
-      ${svg`<svg viewBox="0 0 ${w} 100" preserveAspectRatio="none">
-        ${fi > 0 ? svg`<path class="shade" d="M0 0H${fi}V${y}L0 100Z"/>` : ""}
-        ${fo > 0 ? svg`<path class="shade" d="M${w} 0H${w - fo}V${y}L${w} 100Z"/>` : ""}
-        <path class="line" d=${line}/></svg>`}
-      <div class="lvl" style="top:${y}%" title="Level ${Math.round(lvl * 100)}%: drag up or down" @pointerdown=${(e) => this.startLevel(e, c)}></div>
-      <i class="fh in" style="left:${Math.max(fi, 9)}px;top:${y}%" title="Fade in ${(c.fadeIn || 0).toFixed(2)}s: drag" @pointerdown=${(e) => this.startFade(e, c, "fadeIn")}></i>
-      <i class="fh out" style="left:${Math.min(w - fo, w - 9)}px;top:${y}%" title="Fade out ${(c.fadeOut || 0).toFixed(2)}s: drag" @pointerdown=${(e) => this.startFade(e, c, "fadeOut")}></i>
-    </div>`;
+  // Fades, as in Foyer Studio: the fade curve over the clip (the attenuated part dimmed, or tinted with the
+  // fade colour) and a triangle at each top corner; drag a triangle inward to fade, Alt+drag to change the
+  // curve, Shift+click to clear. `sel` is the clip or object selection the fade belongs to.
+  fades(f, w, span, sel) {
+    const fi = Math.min(this.x(f.fadeIn || 0), w), fo = Math.min(this.x(f.fadeOut || 0), w - fi), H = 100;
+    const curve = (shape, u) => ({ fast: 1 - (1 - u) ** 3, slow: u ** 3, smooth: u < 0.5 ? 4 * u ** 3 : 1 - (-2 * u + 2) ** 3 / 2 }[shape] ?? u);
+    const pts = (len, shape, out) => Array.from({ length: 17 }, (_, i) => {
+      const u = i / 16, g = curve(shape, u);
+      return out ? [w - len + u * len, H - (1 - g) * H] : [u * len, H - g * H];
+    });
+    const fill = f.fadeColor ? `fill:${f.fadeColor};opacity:.55` : "";
+    const inP = fi > 0 ? pts(fi, f.fadeInShape) : null, outP = fo > 0 ? pts(fo, f.fadeOutShape, true) : null;
+    const line = (P) => "M" + P.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join("L");
+    const ro = this._readout?.id === sel.id ? this._readout : null;
+    return html`
+      ${svg`<svg class="fade-svg" viewBox="0 0 ${w} ${H}" preserveAspectRatio="none">
+        ${inP ? svg`<path class="fade-fill" style=${fill} d=${`M0 0${line(inP).replace("M", "L")}L${fi} 0Z`}/><path class="fade-line" d=${line(inP)}/>` : ""}
+        ${outP ? svg`<path class="fade-fill" style=${fill} d=${`M${w} 0${line(outP).replace("M", "L")}L${w - fo} 0Z`}/><path class="fade-line" d=${line(outP)}/>` : ""}
+      </svg>`}
+      <div class="fh in ${fi > 0 ? "active" : ""}" style="left:${fi}px"
+        title=${`Fade in: ${f.fadeIn ? `${f.fadeIn.toFixed(2)}s · ${f.fadeInShape || "linear"}` : "drag inward to fade in"}${f.fadeColor ? ` from ${f.fadeColor}` : ""} (Alt+drag = shape, Shift+click = clear)`}
+        @pointerdown=${(e) => this.startFade(e, sel, "in", span)}></div>
+      <div class="fh out ${fo > 0 ? "active" : ""}" style="right:${fo}px"
+        title=${`Fade out: ${f.fadeOut ? `${f.fadeOut.toFixed(2)}s · ${f.fadeOutShape || "linear"}` : "drag inward to fade out"}${f.fadeColor ? ` to ${f.fadeColor}` : ""} (Alt+drag = shape, Shift+click = clear)`}
+        @pointerdown=${(e) => this.startFade(e, sel, "out", span)}></div>
+      ${ro ? html`<div class="readout" style=${ro.side === "in" ? `left:${Math.max(0, fi - 20)}px` : `right:${Math.max(0, fo - 20)}px`}>${ro.text}</div>` : ""}`;
+  }
+
+  // Foyer's gain strip: a thin bar along the top of a clip with sound; drag it up or down to set the level.
+  gain(c) {
+    const lvl = c.volume ?? 1, ro = this._readout?.id === c.id && this._readout.side === "gain" ? this._readout : null;
+    const db = lvl > 0 ? `${(20 * Math.log10(lvl)).toFixed(1)} dB` : "−∞ dB";
+    return html`<div class="gain-strip ${lvl !== 1 || c.muted ? "nonunity" : ""} ${c.muted ? "muted" : ""}" title="Level ${Math.round(lvl * 100)}% (${db}): drag up or down; double-click resets"
+        @pointerdown=${(e) => this.startGain(e, c)} @dblclick=${(e) => (e.stopPropagation(), store.update((p) => (index(p).clips.get(c.id).volume = 1)))}></div>
+      ${ro ? html`<div class="gain-readout">${ro.text}</div>` : ""}`;
   }
 
   clip(c, t, linked) {
@@ -204,7 +310,8 @@ class Timeline extends DragMixin(LitElement) {
         ${t.type === "audio" || (m?.type === "video" && m.peaks) ? this.wave(c, m, w) : ""}
         <span class="name">${name} <i>${c.in > 0.01 ? `in ${c.in.toFixed(2)}s` : ""}${c.loop ? " ⟳" : ""}</i></span>
       </div>
-      ${hasSound(c, t, m) ? this.envelope(c, w) : ""}
+      ${this.fades(c, w, c.dur, { kind: "clip", id: c.id })}
+      ${hasSound(c, t, m) ? this.gain(c) : ""}
       <div class="edge l" @pointerdown=${(e) => this.startClip(e, c, "trim-l")}></div>
       <div class="edge r" @pointerdown=${(e) => this.startClip(e, c, "trim-r")}></div>
       <div class="node in ${linked.in ? "linked" : ""} ${this._rubber?.over === c.id ? "target" : ""}" title="Transition in"></div>
@@ -247,16 +354,26 @@ class Timeline extends DragMixin(LitElement) {
     const p = store.project, cam = r.kind === "camera", ent = cam ? p.scene.camera : r.obj, s = store.selection;
     const sel = cam ? s?.kind === "camera" : s?.kind === "object" && s.id === ent.id;
     const selKind = cam ? { kind: "camera", id: "camera" } : { kind: "object", id: ent.id };
+    const start = cam ? 0 : objStart(ent), dur = cam ? p.duration : objDur(ent, p), w = Math.max(6, this.x(dur));
     return html`
-      <div class="head ${sel ? "sel" : ""}" @click=${() => store.select(selKind)}>
+      <div class="head ${sel ? "sel" : ""}" @click=${() => store.select(selKind)} @contextmenu=${(e) => (cam ? this.cameraMenu(e) : this.objectMenu(e, ent))}>
         ${icon(cam ? "computer-desktop" : "cube", 14)}
         <div class="t"><div class="name">${cam ? "Camera" : ent.name}</div><div class="kind">${cam ? "3-D camera" : act.mediaById(ent.mesh)?.name ? "GLB model" : ent.mesh}</div></div>
       </div>
       <div class="lane" style="left:${HEAD}px;width:${width}px" @pointerdown=${(e) => this.laneDown(e, selKind)}
+          @contextmenu=${(e) => (cam ? this.cameraMenu(e) : this.objectMenu(e, ent))}
           @dblclick=${(e) => (store.select(selKind), store.seek(this.timeAt(e.clientX)), act.addKeyframe())}>
-        <div class="span ${cam ? "cam" : ""} ${sel ? "sel" : ""}" style="left:0;width:${this.x(p.duration)}px"></div>
-        ${ent.keys.map((k, i) => html`<i class="kf row ${sel && s.key === i ? "sel" : ""}" style="left:${this.x(k.t)}px" title="Keyframe @ ${k.t.toFixed(2)}s"
-            @pointerdown=${(e) => this.startKey(e, selKind, i, 0, p.duration)}></i>`)}
+        ${cam
+          ? html`<div class="span cam ${sel ? "sel" : ""}" style="left:0;width:${w}px"></div>`
+          : html`<div class="span obj ${sel ? "sel" : ""} ${this._dragId === ent.id ? "dragging" : ""}" data-obj=${ent.id} style="left:${this.x(start)}px;width:${w}px"
+                @pointerdown=${(e) => this.startObj(e, ent, "move")}>
+              <span class="name">${ent.name}</span>
+              ${this.fades(ent, w, dur, selKind)}
+              <div class="edge l" @pointerdown=${(e) => this.startObj(e, ent, "trim-l")}></div>
+              <div class="edge r" @pointerdown=${(e) => this.startObj(e, ent, "trim-r")}></div>
+            </div>`}
+        ${ent.keys.map((k, i) => html`<i class="kf row ${sel && s.key === i ? "sel" : ""}" style="left:${this.x(start + k.t)}px" title="Keyframe @ ${(start + k.t).toFixed(2)}s"
+            @pointerdown=${(e) => this.startKey(e, selKind, i, start, dur)}></i>`)}
       </div>`;
   }
 
@@ -294,7 +411,7 @@ class Timeline extends DragMixin(LitElement) {
           ${repeat(rows, (r) => r.id, (r) => html`<div class="row ${r.kind === "add" ? "addrow" : ""}" style="height:${r.h}px">
             ${r.kind === "track" ? html`
               ${this.head(r)}
-              <div class="lane ${d && d.row === r.id ? (d.ok ? "drop" : "bad") : ""}" style="left:${HEAD}px;width:${width}px" @pointerdown=${(e) => this.laneDown(e, null)}>
+              <div class="lane ${d && d.row === r.id ? (d.ok ? "drop" : "bad") : ""}" style="left:${HEAD}px;width:${width}px" @pointerdown=${(e) => this.laneDown(e, null)} @contextmenu=${(e) => this.laneMenu(e, r.track)}>
                 ${gridlines}
                 <div class="past-end" style="left:${this.x(p.duration)}px;right:0"></div>
                 ${r.track.clips.map((c) => this.clip(c, r.track, linked.get(c.id) || {}))}
@@ -306,11 +423,11 @@ class Timeline extends DragMixin(LitElement) {
             : this.keyRow(r, width)}
           </div>`)}
           <svg class="links" width=${width} height=${totalH}>
-            ${lnk.map((k) => svg`<path d=${k.d} class=${s?.kind === "link" && s.id === k.l.id ? "sel" : ""}/><path class="hit" d=${k.d} @pointerdown=${(e) => (e.stopPropagation(), store.select({ kind: "link", id: k.l.id }))}/>`)}
+            ${lnk.map((k) => svg`<path d=${k.d} class=${s?.kind === "link" && s.id === k.l.id ? "sel" : ""}/><path class="hit" d=${k.d} @pointerdown=${(e) => (e.stopPropagation(), store.select({ kind: "link", id: k.l.id }))} @contextmenu=${(e) => this.linkMenu(e, k.l)}/>`)}
             ${this._rubber ? svg`<path class="rubber" d=${this._rubber.d}/>` : ""}
           </svg>
           ${lnk.map((k) => html`<div class="badge ${s?.kind === "link" && s.id === k.l.id ? "sel" : ""}" style="left:${HEAD + k.mx}px;top:${RULER + k.my}px"
-              @pointerdown=${(e) => (e.stopPropagation(), store.select({ kind: "link", id: k.l.id }))}>${k.l.type} ${k.l.type !== "cut" ? `${k.l.dur}s` : ""}</div>`)}
+              @pointerdown=${(e) => (e.stopPropagation(), store.select({ kind: "link", id: k.l.id }))} @contextmenu=${(e) => this.linkMenu(e, k.l)}>${k.l.type} ${k.l.type !== "cut" ? `${k.l.dur}s` : ""}</div>`)}
           <div class="playhead" style="left:${HEAD + this.x(store.time)}px"></div>
           ${!p.tracks.some((t) => t.clips.length) && !p.scene.objects.length ? html`<div class="empty-hint">Drag media, text or shapes from the library onto a track. Ctrl/⌘ + wheel zooms.</div>` : ""}
         </div>

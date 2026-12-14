@@ -4,7 +4,7 @@ import * as db from "./db.js";
 import * as media from "./media.js";
 import { compile } from "./compile.js";
 import { toast } from "./foyer/toast.js";
-import { newProject, newTrack, newClip, newObject, uid, index, end, maxDur, valuesAt, keyPropsFor, OBJECT_KEYS, CAMERA_KEYS } from "./project.js";
+import { newProject, newTrack, newClip, newObject, uid, index, end, maxDur, valuesAt, keyPropsFor, objStart, objDur, FADE_SHAPES, OBJECT_KEYS, CAMERA_KEYS } from "./project.js";
 import SPARK_JS from "./spark-runtime.gen.js";
 import { readZip, writeZip, isZip, inflateRawBrowser } from "./zip.js";
 
@@ -100,9 +100,11 @@ export function addClip(mediaId, trackId, time) {
   return c;
 }
 
-export function addObject(mesh, name) {
-  const m = mediaById(mesh);
-  const o = newObject(mesh, name || (m ? m.name.replace(/\.glb$/i, "") : mesh[0].toUpperCase() + mesh.slice(1)));
+// A 3-D object, from `start` (the playhead by default, or 0 near the start) to the end of the spark.
+export function addObject(mesh, name, start) {
+  const m = mediaById(mesh), pr = p();
+  const t0 = start ?? (store.time < 0.25 ? 0 : +store.time.toFixed(2));
+  const o = newObject(mesh, name || (m ? m.name.replace(/\.glb$/i, "") : mesh[0].toUpperCase() + mesh.slice(1)), t0, Math.max(0.5, pr.duration - t0));
   if (m) o.color = "#ffffff";
   const n = p().scene.objects.length;
   o.position = [((n % 3) - 1) * 1.4, 0, 0];
@@ -209,8 +211,10 @@ export function addKeyframe() {
   const pr = p(), { clips, trackOf } = index(pr);
   const ent = s.kind === "clip" ? clips.get(s.id) : s.kind === "object" ? pr.scene.objects.find((o) => o.id === s.id) : pr.scene.camera;
   const props = propsFor(s.kind, trackOf.get(s.id), s.kind === "clip" ? ent : null);
-  const t = +(s.kind === "clip" ? T - ent.start : T).toFixed(3);
-  if (s.kind === "clip" && (t < 0 || t > ent.dur)) return toast("Move the playhead inside the clip to key it", { tone: "warn" });
+  // Clip and object keyframes count from their start; the camera's from the start of the spark.
+  const from = s.kind === "clip" ? ent.start : s.kind === "object" ? objStart(ent) : 0, span = s.kind === "clip" ? ent.dur : s.kind === "object" ? objDur(ent, pr) : Infinity;
+  const t = +(T - from).toFixed(3);
+  if (t < 0 || t > span) return toast(`Move the playhead inside the ${s.kind === "clip" ? "clip" : "object's time span"} to key it`, { tone: "warn" });
   const vals = valuesAt(ent, ent.keys, t, props);
   let at = ent.keys.findIndex((k) => Math.abs(k.t - t) < 1 / 60);
   store.update((d) => {
@@ -237,11 +241,25 @@ export function nudge(dir, big) {
 
 export function fitDuration() {
   const pr = p();
-  const last = Math.max(1, ...pr.tracks.flatMap((t) => t.clips.map(end)), ...pr.scene.objects.flatMap((o) => o.keys.map((k) => k.t)), ...pr.scene.camera.keys.map((k) => k.t));
+  const last = Math.max(1, ...pr.tracks.flatMap((t) => t.clips.map(end)), ...pr.scene.objects.filter((o) => o.dur != null).map((o) => objStart(o) + o.dur), ...pr.scene.camera.keys.map((k) => k.t));
   store.update((d) => (d.duration = +last.toFixed(2)));
 }
 
 export { maxDur };
+
+// ---------- fades (clips and objects): presets for menus; the timeline's corner handles do the rest
+const entityOf = (pr, sel) => (sel.kind === "clip" ? index(pr).clips.get(sel.id) : pr.scene.objects.find((o) => o.id === sel.id));
+export function setFade(sel, patch) {
+  store.update((pr) => {
+    const e = entityOf(pr, sel);
+    if (!e) return;
+    const span = sel.kind === "clip" ? e.dur : objDur(e, pr);
+    Object.assign(e, patch);
+    e.fadeIn = Math.max(0, Math.min(e.fadeIn || 0, span));
+    e.fadeOut = Math.max(0, Math.min(e.fadeOut || 0, span - e.fadeIn));
+  });
+}
+export const nextShape = (s) => FADE_SHAPES[(FADE_SHAPES.indexOf(s || "linear") + 1) % FADE_SHAPES.length];
 
 // ---------- projects
 export async function newProjectAction() {

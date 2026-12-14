@@ -6,11 +6,16 @@
 //   tracks: [{ id, name, type: visual|audio, volume, muted, hidden, clips: [clip] }]   (top track draws on top)
 //   clip:   { id, kind: media|text, media?, text?, start, dur, in, loop,
 //             x, y, w, h, opacity, scale, rotate, fit, space, depth, style,
-//             volume, fadeIn, fadeOut, muted (sound: audio clips and video clips), keys: [{ t, ease, ...props }] }
+//             fadeIn, fadeOut, fadeInShape, fadeOutShape, fadeColor (null = to transparent, or a colour),
+//             volume, muted (sound: audio clips and video clips), keys: [{ t, ease, ...props }] }
 //   links:  [{ id, from: clipId, to: clipId, type: crossfade|slide|zoom|cut, dur }]
 //   scene:  { light, background, camera { position, target, fov, keys }, objects: [object] }
-//   object: { id, name, mesh: box|sphere|plane|<media id of a GLB>, map?, color, unlit,
-//             position, rotation (degrees), scale, opacity, keys: [{ t, ease, ...props }] }
+//   object: { id, name, mesh: box|sphere|plane|<media id of a GLB>, map?, color, unlit, start, dur,
+//             fadeIn, fadeOut, fadeInShape, fadeOutShape, fadeColor,
+//             position, rotation (degrees), scale, opacity, keys: [{ t (from start), ease, ...props }] }
+//
+// Fades (the corner handles on the timeline, as in Foyer Studio): audio fades the sound; visual clips and
+// objects fade to transparent, or to fadeColor; a video clip with sound fades both.
 
 export const uid = (p = "c") => p + Math.random().toString(36).slice(2, 9);
 
@@ -22,6 +27,10 @@ export const CAMERA_KEYS = ["position", "target", "fov"];
 export const TRANSITIONS = ["crossfade", "slide", "zoom", "cut"];
 export const EASES = ["linear", "in", "out", "inOut", "outBack", "outBounce", "outElastic"];
 export const PRIMITIVES = ["box", "sphere", "plane"];
+// Fade curve shapes (Alt+drag a fade handle cycles them) and the easing each compiles to.
+export const FADE_SHAPES = ["linear", "fast", "slow", "smooth"];
+export const SHAPE_EASE = { linear: "linear", fast: "out", slow: "in", smooth: "inOut" };
+export const FADES = { fadeIn: 0, fadeOut: 0, fadeInShape: "linear", fadeOutShape: "linear", fadeColor: null };
 
 export function newProject(title = "Untitled spark") {
   return {
@@ -52,12 +61,12 @@ export const hasSound = (clip, track, media) => track?.type === "audio" || (medi
 // A clip for a media item (or text) dropped at `start` seconds, fitted inside the stage.
 export function newClip(project, media, start) {
   const [W, H] = project.size;
-  const base = { id: uid(), start: Math.max(0, start), in: 0, loop: false, opacity: 1, scale: 1, rotate: 0, keys: [] };
+  const base = { id: uid(), start: Math.max(0, start), in: 0, loop: false, opacity: 1, scale: 1, rotate: 0, keys: [], ...FADES };
   if (!media) {
     return { ...base, kind: "text", text: "Your text", dur: 3, x: W * 0.1, y: H * 0.4, w: W * 0.8, h: H * 0.2, fit: "contain", space: "overlay",
       style: { size: 56, color: "#ffffff", weight: 800, align: "center", background: "", shadow: true } };
   }
-  const sound = { volume: 1, fadeIn: 0, fadeOut: 0, muted: false };
+  const sound = { volume: 1, muted: false };
   if (media.type === "audio") return { ...base, kind: "media", media: media.id, dur: media.duration || 5, ...sound };
   const intrinsic = media.type === "video" || media.type === "gif" ? media.duration : 0;
   let w = media.width || W, h = media.height || H;
@@ -67,9 +76,14 @@ export function newClip(project, media, start) {
   return { ...base, kind: "media", media: media.id, dur: intrinsic || 5, loop: media.type === "gif", x: Math.round((W - w) / 2), y: Math.round((H - h) / 2), w, h, fit: "cover", space: "overlay", ...sound };
 }
 
-export function newObject(mesh, name) {
-  return { id: uid("o"), name: name || mesh, mesh, map: null, color: "#ffb347", unlit: false, position: [0, 0, 0], rotation: [0, 0, 0], scale: 1, opacity: 1, keys: [] };
+export function newObject(mesh, name, start = 0, dur = 10) {
+  return { id: uid("o"), name: name || mesh, mesh, map: null, color: "#ffb347", unlit: false, start, dur, ...FADES,
+    position: [0, 0, 0], rotation: [0, 0, 0], scale: 1, opacity: 1, keys: [] };
 }
+
+// An object's time span (older projects have none: the whole spark).
+export const objStart = (o) => o.start || 0;
+export const objDur = (o, project) => o.dur ?? Math.max(0.1, project.duration - objStart(o));
 
 export const end = (c) => c.start + c.dur;
 

@@ -113,7 +113,7 @@ export class Scene {
       gl.uniform1f(L.useTex, tex ? 1 : 0);
       gl.uniform1f(L.unlit, s.unlit ? 1 : 0);
       // A node's own color replaces the model's material colors; opacity fades either.
-      const own = s.color ? toColor(s.color) : null, op = s.opacity ?? 1;
+      const own = s.color ? toColor(s.color) : null, op = (s.opacity ?? 1) * (s.alpha ?? 1);
       for (const p of parts) {
         const c = own || p.color;
         gl.uniform4f(L.color, c[0], c[1], c[2], c[3] * op);

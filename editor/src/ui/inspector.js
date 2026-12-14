@@ -4,7 +4,7 @@
 import { LitElement, html, css } from "lit";
 import { store } from "../store.js";
 import * as act from "../actions.js";
-import { index, valuesAt, maxDur, keyPropsFor, hasSound, OBJECT_KEYS, CAMERA_KEYS, TRANSITIONS, EASES, PRIMITIVES } from "../project.js";
+import { index, valuesAt, maxDur, keyPropsFor, hasSound, objStart, objDur, OBJECT_KEYS, CAMERA_KEYS, TRANSITIONS, EASES, PRIMITIVES, FADE_SHAPES } from "../project.js";
 import { icon } from "../foyer/icons.js";
 import "../foyer/number-scrub.js";
 import { base } from "./styles.js";
@@ -208,6 +208,7 @@ class Inspector extends LitElement {
           ${c.style.background ? html`<input type="color" .value=${c.style.background.startsWith("#") ? c.style.background : "#000000"} @change=${(e) => this.set((p) => (g(p).style.background = e.target.value))}>` : ""}</div></div>
         ${this.check("Drop shadow", c.style.shadow !== false, (p, val) => (g(p).style.shadow = val))}
       </section>` : ""}
+      ${this.fade(c, c.dur, g, { visual: !audio, sound: hasSound(c, t, m) })}
       ${hasSound(c, t, m) ? this.sound(c, t, m, v, w, g) : m?.type === "video" ? html`<section><h4>Sound</h4><div class="hint">No audio track was found in this video.</div></section>` : ""}
       ${this.keys(c, sel, c.start, g)}`;
   }
@@ -222,10 +223,27 @@ class Inspector extends LitElement {
         <input type="range" min="0" max="1" step="0.01" .value=${String(lvl)} aria-label="Level"
           @input=${(e) => this.live((p) => setLevel(p, +e.target.value))} @change=${(e) => this.live((p) => setLevel(p, +e.target.value), true)}>
         <span>${this.scrub(lvl * 100, (p, val) => setLevel(p, val / 100), { step: 1, unit: "%", min: 0, max: 100 })}</span></div></div>
-      ${this.num("Fade in", c.fadeIn || 0, (p, val) => { const cl = g(p); cl.fadeIn = Math.max(0, Math.min(cl.dur - (cl.fadeOut || 0), val)); }, { step: 0.05, precision: 2, unit: "s", min: 0 })}
-      ${this.num("Fade out", c.fadeOut || 0, (p, val) => { const cl = g(p); cl.fadeOut = Math.max(0, Math.min(cl.dur - (cl.fadeIn || 0), val)); }, { step: 0.05, precision: 2, unit: "s", min: 0 })}
       ${this.check(t.type === "audio" ? "Mute this clip" : "Mute this clip's sound", c.muted, (p, val) => (g(p).muted = val))}
-      <div class="hint">Drag the yellow level line on the clip, or its corner handles to fade.${t.muted ? html` <b>The track “${t.name}” is muted.</b>` : ""} Key the level (K) to automate it over time.</div>
+      <div class="hint">Or drag the gain strip along the top of the clip.${t.muted ? html` <b>The track “${t.name}” is muted.</b>` : ""} Key the level (K) to automate it over time.</div>
+    </section>`;
+  }
+
+  // Fades for a clip or object: lengths and curves (as the timeline's corner handles set them) and, for
+  // anything visual, whether it fades to transparent or to a colour.
+  fade(f, span, g, { visual = true, sound = false, what = "clip" } = {}) {
+    const len = (key, other) => (p, val) => { const e = g(p); e[key] = Math.max(0, Math.min(span - (e[other] || 0), val)); };
+    const shapes = FADE_SHAPES.map((x) => [x, x[0].toUpperCase() + x.slice(1)]);
+    return html`<section>
+      <h4>${icon("adjustments-horizontal", 12)} Fade</h4>
+      <div class="f"><label>Fade in</label><div class="two">${this.scrub(f.fadeIn || 0, len("fadeIn", "fadeOut"), { step: 0.05, precision: 2, unit: "s", min: 0 })}
+        <select title="Curve" @change=${(e) => this.set((p) => (g(p).fadeInShape = e.target.value))}>${shapes.map(([v, l]) => html`<option value=${v} ?selected=${(f.fadeInShape || "linear") === v}>${l}</option>`)}</select></div></div>
+      <div class="f"><label>Fade out</label><div class="two">${this.scrub(f.fadeOut || 0, len("fadeOut", "fadeIn"), { step: 0.05, precision: 2, unit: "s", min: 0 })}
+        <select title="Curve" @change=${(e) => this.set((p) => (g(p).fadeOutShape = e.target.value))}>${shapes.map(([v, l]) => html`<option value=${v} ?selected=${(f.fadeOutShape || "linear") === v}>${l}</option>`)}</select></div></div>
+      ${visual ? html`<div class="f"><label>Fade to</label><div class="row">
+        <select style="flex:1" @change=${(e) => this.set((p) => (g(p).fadeColor = e.target.value === "colour" ? f.fadeColor || "#000000" : null))}>
+          <option value="alpha" ?selected=${!f.fadeColor}>Transparent</option><option value="colour" ?selected=${!!f.fadeColor}>A colour</option></select>
+        ${f.fadeColor ? html`<input type="color" .value=${f.fadeColor} @change=${(e) => this.set((p) => (g(p).fadeColor = e.target.value))}>` : ""}</div></div>` : ""}
+      <div class="hint">Drag the triangles at the top corners of the ${what} on the timeline: Alt+drag changes the curve, Shift+click clears.${sound && visual ? " A video's fades fade its sound too." : ""}</div>
     </section>`;
   }
 
@@ -249,7 +267,14 @@ class Inspector extends LitElement {
     return html`
       <div class="title">${icon("cube", 18)}<div class="t"><div class="n">${o.name}</div><div class="k">3-D object</div></div>
         <button class="btn icon ghost danger" title="Delete object" @click=${act.deleteSelection}>${icon("trash", 15)}</button></div>
-      ${this.banner(o, 0)}
+      ${this.banner(o, objStart(o))}
+      <section>
+        <h4>Time span</h4>
+        ${this.num("Start", objStart(o), (p, val) => { const x = g(p), e0 = objStart(x) + objDur(x, p); x.start = Math.max(0, Math.min(e0 - 0.1, val)); x.dur = +(e0 - x.start).toFixed(3); }, { step: 0.05, precision: 2, unit: "s", min: 0 })}
+        ${this.num("Duration", objDur(o, store.project), (p, val) => (g(p).dur = Math.max(0.1, val)), { step: 0.05, precision: 2, unit: "s", min: 0.1 })}
+        <div class="hint">Drag the object's bar on the timeline to move it, or its edges to change when it appears and disappears.</div>
+      </section>
+      ${this.fade(o, objDur(o, store.project), g, { what: "object's bar" })}
       <section>
         <div class="f"><label>Name</label><input type="text" .value=${o.name} @change=${(e) => this.set((p) => (g(p).name = e.target.value || o.name))}></div>
         ${this.sel("Shape", o.mesh, [...PRIMITIVES.map((x) => [x, x[0].toUpperCase() + x.slice(1)]), ...media.filter((m) => m.type === "model").map((m) => [m.id, `Model: ${m.name}`])], (p, val) => (g(p).mesh = val))}
@@ -264,7 +289,7 @@ class Inspector extends LitElement {
         ${this.num("Scale", v.scale, w((t, val) => (t.scale = Math.max(0, val))), { step: 0.02, precision: 2, min: 0 })}
         ${this.num("Opacity", v.opacity, w((t, val) => (t.opacity = Math.max(0, Math.min(1, val)))), { step: 0.01, precision: 2, min: 0, max: 1 })}
       </section>
-      ${this.keys(o, sel, 0, g)}`;
+      ${this.keys(o, sel, objStart(o), g)}`;
   }
 
   camera() {
