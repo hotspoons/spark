@@ -5,7 +5,7 @@
 //   clips    -> show/hide at their start/end, play/stop (from the trimmed in-point), keyframe tweens
 //   links    -> transition tweens where the second clip starts (the first is held until it's done)
 //   objects  -> scene nodes with keyframe tweens; the camera likewise
-import { CLIP_KEYS, AUDIO_KEYS, OBJECT_KEYS, CAMERA_KEYS, end } from "./project.js";
+import { CLIP_KEYS, AUDIO_KEYS, VIDEO_KEYS, OBJECT_KEYS, CAMERA_KEYS, end } from "./project.js";
 
 const rad = (deg) => deg.map((d) => +((d * Math.PI) / 180).toFixed(5));
 const r3 = (v) => +(+v).toFixed(3);
@@ -33,6 +33,16 @@ function keyTweens(push, target, keys, offset, props, map = (p, v) => v) {
     if (Object.keys(to).length) push({ at: r3(offset + prev), do: "tween", target, dur: r3(Math.max(0.001, k.t - prev)), ease: k.ease || "inOut", to });
     prev = k.t;
   }
+}
+
+// A clip's fade in/out, on its layer's `fade` (multiplied into the level, so it never fights volume keys).
+function fades(push, id, c) {
+  const fi = Math.min(c.fadeIn || 0, c.dur), fo = Math.min(c.fadeOut || 0, c.dur - fi);
+  if (fi > 0) {
+    push({ at: r3(c.start), do: "set", target: id, to: { fade: 0 } });
+    push({ at: r3(c.start), do: "tween", target: id, dur: r3(fi), ease: "linear", to: { fade: 1 } });
+  }
+  if (fo > 0) push({ at: r3(end(c) - fo), do: "tween", target: id, dur: r3(fo), ease: "linear", to: { fade: 0 } });
 }
 
 export function compile(p, src) {
@@ -96,19 +106,22 @@ export function compile(p, src) {
       const md = c.kind === "media" ? media.get(c.media) : null;
       if (c.kind === "media" && (!md || !src(c.media))) continue;
       const id = c.id, stop = until.get(id) ?? end(c);
+      // Sound: the asset carries the track's level and mutes; the layer carries the clip's level and fades.
+      const sound = { volume: t.volume ?? 1, muted: t.muted || c.muted || undefined };
       if (t.type === "audio") {
-        m.assets[id] = { src: src(c.media), type: "audio", loop: c.loop || undefined, muted: t.muted || undefined };
+        m.assets[id] = { src: src(c.media), type: "audio", loop: c.loop || undefined, ...sound };
         m.layers.push({ id, asset: id, volume: c.volume ?? 1 });
         push({ at: r3(c.start), do: "play", target: id, from: r3(c.in) });
         push({ at: r3(stop), do: "stop", target: id });
         keyTweens(push, id, c.keys, c.start, AUDIO_KEYS);
+        fades(push, id, c);
         continue;
       }
       const L = { id, x: c.x, y: c.y, w: c.w, h: c.h, opacity: c.opacity, scale: c.scale, rotate: c.rotate, visible: false };
       if (c.kind === "text") Object.assign(L, { text: c.text, style: textStyle(c.style) });
       else {
-        m.assets[id] = { src: src(c.media), type: md.type === "gif" ? "image" : md.type, animated: md.type === "gif" || undefined, loop: c.loop || undefined, muted: t.muted || undefined, volume: c.volume ?? 1 };
-        Object.assign(L, { asset: id, fit: c.fit || "cover" });
+        m.assets[id] = { src: src(c.media), type: md.type === "gif" ? "image" : md.type, animated: md.type === "gif" || undefined, loop: c.loop || undefined, ...(md.type === "video" ? sound : {}) };
+        Object.assign(L, { asset: id, fit: c.fit || "cover" }, md.type === "video" ? { volume: c.volume ?? 1 } : {});
       }
       if (c.space === "world" && sc.objects.length) Object.assign(L, { space: "world", ...(c.depth ? { depth: c.depth } : {}) });
       m.layers.push(L);
@@ -118,7 +131,8 @@ export function compile(p, src) {
         push({ at: r3(c.start), do: "play", target: id, from: r3(c.in) });
         if (stop < p.duration) push({ at: r3(stop), do: "stop", target: id });
       }
-      keyTweens(push, id, c.keys, c.start, CLIP_KEYS);
+      keyTweens(push, id, c.keys, c.start, md?.type === "video" ? VIDEO_KEYS : CLIP_KEYS);
+      if (md?.type === "video") fades(push, id, c);
     }
   }
 
@@ -127,9 +141,9 @@ export function compile(p, src) {
     if (l.type === "cut") continue;
     const a = clips.get(l.from), b = clips.get(l.to), at = r3(b.start), dur = r3(Math.max(0.05, l.dur));
     if (trackOf.get(a.id).type === "audio") {
-      push({ at, do: "set", target: b.id, to: { volume: 0 } });
-      push({ at, do: "tween", target: b.id, dur, ease: "linear", to: { volume: b.volume ?? 1 } });
-      push({ at, do: "tween", target: a.id, dur, ease: "linear", to: { volume: 0 } });
+      push({ at, do: "set", target: b.id, to: { fade: 0 } });
+      push({ at, do: "tween", target: b.id, dur, ease: "linear", to: { fade: 1 } });
+      push({ at, do: "tween", target: a.id, dur, ease: "linear", to: { fade: 0 } });
       continue;
     }
     if (l.type === "crossfade") {

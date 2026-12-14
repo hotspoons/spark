@@ -69,7 +69,8 @@ All of these are base values, animatable with `set` or `tween` unless marked oth
 | `rotate` | `0` | Degrees, around the box centre. |
 | `visible` | `true` | `show`/`hide` set this. Use `false` for layers that appear later. |
 | `text` | | Text layers: the text (newlines allowed). Change it with `set`, not `tween`. |
-| `volume` | `1` | Audio/video layers: 0–1, multiplied into the asset's volume. Tween it to fade. |
+| `volume` | `1` | Audio/video layers: 0–1, the clip's level, multiplied into the asset's volume. Keyframe it to automate the level. |
+| `fade` | `1` | Audio/video layers: 0–1, a second multiplier for fades in and out (so fades never fight `volume` keyframes). The heard level is asset `volume` × layer `volume` × layer `fade` × the viewer's slider. |
 | `fit` | `cover` | Not animatable. Media layers: CSS `object-fit` (`cover`, `contain`, `fill`, `none`, `scale-down`). |
 | `style` | | Not animatable. A CSS style object (camelCase keys) applied to the layer element. |
 | `space` | `overlay` | Not animatable. `overlay` stays on screen. `world` pins the 2-D layer into the 3-D scene (see below). |
@@ -147,7 +148,7 @@ the plane.
 - `play` and `stop` take an asset id.
 
 **Animatable props:**
-- layers: `x y w h opacity scale rotate volume`, plus `text` and `visible` with `set`
+- layers: `x y w h opacity scale rotate volume fade`, plus `text` and `visible` with `set`
 - nodes: `position rotation scale color opacity`, plus `mesh`, `map`, `unlit` and `visible` with `set`
 - cameras: `position target fov`
 

@@ -41,7 +41,7 @@ const CSS = `
 .spark-bar span{font-variant-numeric:tabular-nums;opacity:.85}
 .spark-on>:not(.spark-player):not(figcaption){display:none!important}`;
 
-const LAYER_PROPS = ["x", "y", "w", "h", "opacity", "scale", "rotate", "visible", "text", "volume"];
+const LAYER_PROPS = ["x", "y", "w", "h", "opacity", "scale", "rotate", "visible", "text", "volume", "fade"];
 const h = (tag, cls, text) => Object.assign(document.createElement(tag), cls ? { className: cls } : {}, text ? { textContent: text } : {});
 const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 const prep = (v, p) => (p === "color" ? toColor(v) : v);
@@ -341,8 +341,9 @@ export class Player {
       }
       const el = a.el;
       if (!el || !el.play) continue;
-      const layer = this.mediaLayer?.[a.id], fade = layer ? state[layer].volume ?? 1 : 1;
-      el.volume = Math.max(0, Math.min(1, a.volume * fade * this.volume));
+      // Level = asset volume × layer volume (the clip's level) × layer fade (fade in/out) × the viewer's slider.
+      const ls = this.mediaLayer?.[a.id] ? state[this.mediaLayer[a.id]] : null, level = ls ? (ls.volume ?? 1) * (ls.fade ?? 1) : 1;
+      el.volume = Math.max(0, Math.min(1, a.volume * level * this.volume));
       el.muted = this.muted || a.muted;
       if (start == null) {
         if (!el.paused) el.pause();

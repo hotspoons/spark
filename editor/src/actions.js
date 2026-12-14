@@ -4,7 +4,7 @@ import * as db from "./db.js";
 import * as media from "./media.js";
 import { compile } from "./compile.js";
 import { toast } from "./foyer/toast.js";
-import { newProject, newTrack, newClip, newObject, uid, index, end, maxDur, valuesAt, CLIP_KEYS, AUDIO_KEYS, OBJECT_KEYS, CAMERA_KEYS } from "./project.js";
+import { newProject, newTrack, newClip, newObject, uid, index, end, maxDur, valuesAt, keyPropsFor, OBJECT_KEYS, CAMERA_KEYS } from "./project.js";
 import SPARK_JS from "./spark-runtime.gen.js";
 import { readZip, writeZip, isZip, inflateRawBrowser } from "./zip.js";
 
@@ -147,10 +147,14 @@ export function splitAtPlayhead() {
   right.dur = c.dur - cut;
   right.in = c.in + (c.kind === "media" ? cut : 0);
   right.keys = c.keys.filter((k) => k.t > cut).map((k) => ({ ...k, t: k.t - cut }));
+  right.fadeIn = 0; // the left piece keeps the fade-in, the right piece the fade-out
+  right.fadeOut = Math.min(c.fadeOut || 0, right.dur);
   store.update((pr) => {
     const t = pr.tracks.find((x) => x.id === trackOf.get(c.id).id), left = t.clips.find((x) => x.id === c.id);
     left.dur = cut;
     left.keys = left.keys.filter((k) => k.t <= cut);
+    left.fadeOut = 0;
+    left.fadeIn = Math.min(left.fadeIn || 0, cut);
     t.clips.push(right);
     for (const l of pr.links) if (l.from === c.id) l.from = right.id;
   });
@@ -196,7 +200,7 @@ export function link(fromId, toId) {
 }
 
 // ---------- keyframes
-const propsFor = (kind, track) => (kind === "camera" ? CAMERA_KEYS : kind === "object" ? OBJECT_KEYS : track?.type === "audio" ? AUDIO_KEYS : CLIP_KEYS);
+const propsFor = (kind, track, clip) => (kind === "camera" ? CAMERA_KEYS : kind === "object" ? OBJECT_KEYS : keyPropsFor(clip, track, clip && mediaById(clip.media)));
 
 // Adds (or updates) a keyframe at the playhead holding the selection's current values.
 export function addKeyframe() {
@@ -204,7 +208,7 @@ export function addKeyframe() {
   if (!s || !["clip", "object", "camera"].includes(s.kind)) return toast("Select a clip, 3-D object or the camera first", { tone: "warn" });
   const pr = p(), { clips, trackOf } = index(pr);
   const ent = s.kind === "clip" ? clips.get(s.id) : s.kind === "object" ? pr.scene.objects.find((o) => o.id === s.id) : pr.scene.camera;
-  const props = propsFor(s.kind, trackOf.get(s.id));
+  const props = propsFor(s.kind, trackOf.get(s.id), s.kind === "clip" ? ent : null);
   const t = +(s.kind === "clip" ? T - ent.start : T).toFixed(3);
   if (s.kind === "clip" && (t < 0 || t > ent.dur)) return toast("Move the playhead inside the clip to key it", { tone: "warn" });
   const vals = valuesAt(ent, ent.keys, t, props);

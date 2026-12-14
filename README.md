@@ -25,8 +25,13 @@ self-contained file). Use the library straight from Pages with
   - Split clips with S and duplicate them with Ctrl/⌘ + D.
 - **Transitions:** drag from a clip's right-hand node onto another clip to link them, then pick crossfade,
   slide, zoom or cut and a duration. Audio links crossfade.
-- **Keyframes:** press K (or "◆ Key") to key a clip's position, size, scale, rotation and opacity (or an
-  audio clip's volume) at the playhead. Pick each keyframe's easing. Selecting a keyframe makes the
+- **Sound:** audio clips and the soundtracks of video clips have a level (drag the yellow line on the clip, or
+  use the inspector's fader), fade in and fade out (drag the handles at the clip's top corners), and mute.
+  Tracks have a level slider and mute in their header. Video soundtracks are detected on import and drawn as a
+  waveform.
+- **Themes:** dim, dark (the default), light or auto, from the moon/sun button in the top bar.
+- **Keyframes:** press K (or "◆ Key") to key a clip's position, size, scale, rotation and opacity (plus the
+  level for video and audio clips) at the playhead. Pick each keyframe's easing. Selecting a keyframe makes the
   inspector and the preview's drag box edit that keyframe.
 - **3-D scene:** boxes, spheres, planes and GLB models (textured with an image, GIF or video), each a
   keyframe row on the timeline, plus a keyframed camera. 2-D clips can be overlays or pinned in the scene.

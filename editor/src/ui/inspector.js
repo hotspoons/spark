@@ -4,7 +4,7 @@
 import { LitElement, html, css } from "lit";
 import { store } from "../store.js";
 import * as act from "../actions.js";
-import { index, valuesAt, maxDur, CLIP_KEYS, AUDIO_KEYS, OBJECT_KEYS, CAMERA_KEYS, TRANSITIONS, EASES, PRIMITIVES } from "../project.js";
+import { index, valuesAt, maxDur, keyPropsFor, hasSound, OBJECT_KEYS, CAMERA_KEYS, TRANSITIONS, EASES, PRIMITIVES } from "../project.js";
 import { icon } from "../foyer/icons.js";
 import "../foyer/number-scrub.js";
 import { base } from "./styles.js";
@@ -30,6 +30,8 @@ class Inspector extends LitElement {
       .ax { display: flex; align-items: center; gap: 3px; font-size: 9px; color: var(--color-text-muted); }
       .ax foyer-number { flex: 1; min-width: 0; }
       .row { display: flex; align-items: center; gap: 6px; }
+      .lvlrow { display: grid; grid-template-columns: minmax(0, 1fr) 104px; align-items: center; gap: 6px; }
+      .lvlrow input[type="range"] { width: 100%; min-width: 0; margin: 0; }
       .check { display: flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer; }
       textarea { width: 100%; min-height: 56px; resize: vertical; }
       select, input[type="text"] { width: 100%; }
@@ -154,7 +156,12 @@ class Inspector extends LitElement {
       <div class="title">${icon(t.type === "audio" ? "musical-note" : "computer-desktop", 18)}<div class="t"><div class="n">${t.name}</div><div class="k">${t.type} track · ${t.clips.length} clips</div></div></div>
       <section>
         <div class="f"><label>Name</label><input type="text" .value=${t.name} @change=${(e) => this.set((p) => (g(p).name = e.target.value || t.name))}></div>
-        ${t.type === "audio" ? this.check("Muted", t.muted, (p, v) => (g(p).muted = v)) : this.check("Hidden", t.hidden, (p, v) => (g(p).hidden = v))}
+        ${t.type === "visual" ? this.check("Hidden", t.hidden, (p, v) => (g(p).hidden = v)) : ""}
+        <div class="f"><label>Level</label><div class="lvlrow">
+          <input type="range" min="0" max="1" step="0.01" .value=${String(t.volume ?? 1)} aria-label="Track level"
+            @input=${(e) => this.live((p) => (g(p).volume = +e.target.value))} @change=${(e) => this.live((p) => (g(p).volume = +e.target.value), true)}>
+          <span>${this.scrub((t.volume ?? 1) * 100, (p, v) => (g(p).volume = Math.max(0, Math.min(1, v / 100))), { step: 1, unit: "%", min: 0, max: 100 })}</span></div></div>
+        ${this.check(t.type === "audio" ? "Muted" : "Mute the videos' sound", t.muted, (p, v) => (g(p).muted = v))}
         <div class="hint">${t.type === "audio" ? "Audio tracks hold sound clips." : "Video tracks hold images, GIFs, video and text. Tracks higher in the list draw on top."}</div>
         <button class="btn danger" @click=${act.deleteSelection}>${icon("trash", 13)} Delete track</button>
       </section>`;
@@ -163,7 +170,7 @@ class Inspector extends LitElement {
   clip(c, t) {
     const m = c.kind === "media" ? act.mediaById(c.media) : null, g = (p) => index(p).clips.get(c.id), sel = { kind: "clip", id: c.id };
     const audio = t.type === "audio", timed = m && ["video", "audio", "gif"].includes(m.type);
-    const { v, w } = this.target(c, audio ? AUDIO_KEYS : CLIP_KEYS, g);
+    const { v, w } = this.target(c, keyPropsFor(c, t, m), g);
     const name = c.kind === "text" ? "Text" : m?.name || "Missing media";
     return html`
       <div class="title">${icon(audio ? "musical-note" : c.kind === "text" ? "pencil-square" : m?.type === "gif" ? "sparkles" : "computer-desktop", 18)}
@@ -201,10 +208,25 @@ class Inspector extends LitElement {
           ${c.style.background ? html`<input type="color" .value=${c.style.background.startsWith("#") ? c.style.background : "#000000"} @change=${(e) => this.set((p) => (g(p).style.background = e.target.value))}>` : ""}</div></div>
         ${this.check("Drop shadow", c.style.shadow !== false, (p, val) => (g(p).style.shadow = val))}
       </section>` : ""}
-      ${audio || m?.type === "video" ? html`<section><h4>Sound</h4>
-        ${audio ? this.num("Volume", v.volume ?? 1, w((o, val) => (o.volume = Math.max(0, Math.min(1, val)))), { step: 0.01, precision: 2, min: 0, max: 1 })
-          : this.num("Volume", c.volume ?? 1, (p, val) => (g(p).volume = Math.max(0, Math.min(1, val))), { step: 0.01, precision: 2, min: 0, max: 1 })}</section>` : ""}
+      ${hasSound(c, t, m) ? this.sound(c, t, m, v, w, g) : m?.type === "video" ? html`<section><h4>Sound</h4><div class="hint">No audio track was found in this video.</div></section>` : ""}
       ${this.keys(c, sel, c.start, g)}`;
+  }
+
+  // Level (0–100 %, keyable), fade in/out and mute for audio clips and the soundtrack of video clips.
+  sound(c, t, m, v, w, g) {
+    const lvl = v.volume ?? 1, keyed = store.selection.key != null;
+    const setLevel = w((o, val) => (o.volume = Math.max(0, Math.min(1, val))));
+    return html`<section>
+      <h4>${icon("speaker-wave", 12)} Sound ${keyed ? html`<span class="grow"></span><span style="text-transform:none;letter-spacing:0;font-weight:400">level at this keyframe</span>` : ""}</h4>
+      <div class="f"><label>Level</label><div class="lvlrow">
+        <input type="range" min="0" max="1" step="0.01" .value=${String(lvl)} aria-label="Level"
+          @input=${(e) => this.live((p) => setLevel(p, +e.target.value))} @change=${(e) => this.live((p) => setLevel(p, +e.target.value), true)}>
+        <span>${this.scrub(lvl * 100, (p, val) => setLevel(p, val / 100), { step: 1, unit: "%", min: 0, max: 100 })}</span></div></div>
+      ${this.num("Fade in", c.fadeIn || 0, (p, val) => { const cl = g(p); cl.fadeIn = Math.max(0, Math.min(cl.dur - (cl.fadeOut || 0), val)); }, { step: 0.05, precision: 2, unit: "s", min: 0 })}
+      ${this.num("Fade out", c.fadeOut || 0, (p, val) => { const cl = g(p); cl.fadeOut = Math.max(0, Math.min(cl.dur - (cl.fadeIn || 0), val)); }, { step: 0.05, precision: 2, unit: "s", min: 0 })}
+      ${this.check(t.type === "audio" ? "Mute this clip" : "Mute this clip's sound", c.muted, (p, val) => (g(p).muted = val))}
+      <div class="hint">Drag the yellow level line on the clip, or its corner handles to fade.${t.muted ? html` <b>The track “${t.name}” is muted.</b>` : ""} Key the level (K) to automate it over time.</div>
+    </section>`;
   }
 
   link(l) {

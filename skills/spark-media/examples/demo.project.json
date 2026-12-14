@@ -60,6 +60,7 @@
    "id": "t_titles",
    "name": "Titles",
    "type": "visual",
+   "volume": 1,
    "muted": false,
    "hidden": false,
    "clips": [
@@ -164,16 +165,10 @@
      "in": 0,
      "loop": false,
      "volume": 0.8,
-     "keys": [
-      {
-       "t": 5,
-       "volume": 0.8
-      },
-      {
-       "t": 6,
-       "volume": 0
-      }
-     ]
+     "fadeIn": 0.5,
+     "fadeOut": 1.5,
+     "muted": false,
+     "keys": []
     }
    ]
   }

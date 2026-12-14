@@ -5,14 +5,14 @@ import { LitElement, html, svg } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { store } from "../store.js";
 import * as act from "../actions.js";
-import { index, end } from "../project.js";
+import { index, end, hasSound } from "../project.js";
 import { icon } from "../foyer/icons.js";
 import { showContextMenu } from "../foyer/context-menu.js";
 import { DRAG_TYPE } from "./palette.js";
 import { timelineStyles, RULER, HEAD } from "./timeline.styles.js";
 import { DragMixin } from "./timeline-drag.js";
 
-const H = { visual: 56, audio: 48, group: 24, object: 30, camera: 30, add: 40 };
+const H = { visual: 56, audio: 52, group: 24, object: 30, camera: 30, add: 40 };
 const NICE = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300];
 const label = (t, step) => (t >= 60 ? `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, "0")}` : `${step < 1 ? t.toFixed(1) : Math.round(t)}s`);
 
@@ -163,16 +163,33 @@ class Timeline extends DragMixin(LitElement) {
   }
 
   wave(c, m, w) {
-    const pk = m?.peaks;
+    const pk = m?.peaks, lvl = c.muted ? 0.05 : c.volume ?? 1;
     if (!pk?.length || !m.duration) return "";
     const n = Math.max(2, Math.min(400, Math.round(w / 3))), d = [];
     for (let i = 0; i < n; i++) {
       let mt = c.in + (i / n) * c.dur;
       if (c.loop) mt %= m.duration;
-      const v = pk[Math.min(pk.length - 1, Math.floor((mt / m.duration) * pk.length))] || 0;
+      const v = (pk[Math.min(pk.length - 1, Math.floor((mt / m.duration) * pk.length))] || 0) * lvl; // drawn at the clip's level
       d.push(`M${i} ${10 - v * 10}V${10 + v * 10}`);
     }
     return svg`<svg class="wave" viewBox="0 0 ${n} 20" preserveAspectRatio="none"><path d=${d.join("")} stroke="currentColor" stroke-width="1.4" vector-effect="non-scaling-stroke"/></svg>`;
+  }
+
+  // A clip's sound: the level line (drag it up or down) and fade ramps with handles at its top corners
+  // (drag them inward), as in a DAW.
+  envelope(c, w) {
+    const lvl = c.muted ? 0 : c.volume ?? 1, y = (1 - lvl) * 100;
+    const fi = Math.min(this.x(c.fadeIn || 0), w), fo = Math.min(this.x(c.fadeOut || 0), w - fi);
+    const line = `M0 100L${fi} ${y}L${w - fo} ${y}L${w} 100`;
+    return html`<div class="env ${c.muted ? "muted" : ""}">
+      ${svg`<svg viewBox="0 0 ${w} 100" preserveAspectRatio="none">
+        ${fi > 0 ? svg`<path class="shade" d="M0 0H${fi}V${y}L0 100Z"/>` : ""}
+        ${fo > 0 ? svg`<path class="shade" d="M${w} 0H${w - fo}V${y}L${w} 100Z"/>` : ""}
+        <path class="line" d=${line}/></svg>`}
+      <div class="lvl" style="top:${y}%" title="Level ${Math.round(lvl * 100)}%: drag up or down" @pointerdown=${(e) => this.startLevel(e, c)}></div>
+      <i class="fh in" style="left:${Math.max(fi, 9)}px;top:${y}%" title="Fade in ${(c.fadeIn || 0).toFixed(2)}s: drag" @pointerdown=${(e) => this.startFade(e, c, "fadeIn")}></i>
+      <i class="fh out" style="left:${Math.min(w - fo, w - 9)}px;top:${y}%" title="Fade out ${(c.fadeOut || 0).toFixed(2)}s: drag" @pointerdown=${(e) => this.startFade(e, c, "fadeOut")}></i>
+    </div>`;
   }
 
   clip(c, t, linked) {
@@ -184,9 +201,10 @@ class Timeline extends DragMixin(LitElement) {
         @pointerdown=${(e) => this.startClip(e, c, "move")} @contextmenu=${(e) => this.clipMenu(e, c, t)}>
       <div class="body">
         ${m?.thumb && t.type === "visual" ? html`<div class="strip" style="background-image:url(${m.thumb})"></div>` : ""}
-        ${t.type === "audio" ? this.wave(c, m, w) : ""}
+        ${t.type === "audio" || (m?.type === "video" && m.peaks) ? this.wave(c, m, w) : ""}
         <span class="name">${name} <i>${c.in > 0.01 ? `in ${c.in.toFixed(2)}s` : ""}${c.loop ? " ⟳" : ""}</i></span>
       </div>
+      ${hasSound(c, t, m) ? this.envelope(c, w) : ""}
       <div class="edge l" @pointerdown=${(e) => this.startClip(e, c, "trim-l")}></div>
       <div class="edge r" @pointerdown=${(e) => this.startClip(e, c, "trim-r")}></div>
       <div class="node in ${linked.in ? "linked" : ""} ${this._rubber?.over === c.id ? "target" : ""}" title="Transition in"></div>
@@ -194,6 +212,12 @@ class Timeline extends DragMixin(LitElement) {
       ${c.keys.map((k, i) => html`<i class="kf ${sel && s.key === i ? "sel" : ""}" style="left:${this.x(k.t)}px" title="Keyframe @ ${(c.start + k.t).toFixed(2)}s"
           @pointerdown=${(e) => this.startKey(e, { kind: "clip", id: c.id }, i, c.start, c.dur)}></i>`)}
     </div>`;
+  }
+
+  trackLevel(id, v, commit) {
+    this._lvlFrom ||= store.snapshot();
+    store.update((p) => (p.tracks.find((x) => x.id === id).volume = v), { transient: true });
+    if (commit) (store.update(() => {}, { from: this._lvlFrom }), (this._lvlFrom = null));
   }
 
   head(r) {
@@ -209,9 +233,13 @@ class Timeline extends DragMixin(LitElement) {
           : html`<div class="name">${t.name}</div>`}
         <div class="kind">${t.type === "audio" ? "audio" : "video · image · text"}</div>
       </div>
-      ${t.type === "audio"
-        ? html`<button class="hb ${t.muted ? "on" : ""}" title="Mute" @click=${(e) => (e.stopPropagation(), toggle("muted"))}>${icon(t.muted ? "speaker-x-mark" : "speaker-wave", 13)}</button>`
-        : html`<button class="hb ${t.hidden ? "on" : ""}" title="Hide" @click=${(e) => (e.stopPropagation(), toggle("hidden"))}>${icon(t.hidden ? "eye-slash" : "eye", 13)}</button>`}
+      <div class="hbs">
+        ${t.type === "visual" ? html`<button class="hb ${t.hidden ? "on" : ""}" title="Hide" @click=${(e) => (e.stopPropagation(), toggle("hidden"))}>${icon(t.hidden ? "eye-slash" : "eye", 13)}</button>` : ""}
+        <button class="hb ${t.muted ? "on" : ""}" title=${t.type === "audio" ? "Mute" : "Mute the video's sound"} @click=${(e) => (e.stopPropagation(), toggle("muted"))}>${icon(t.muted ? "speaker-x-mark" : "speaker-wave", 13)}</button>
+      </div>
+      <input class="tvol" type="range" min="0" max="1" step="0.01" .value=${String(t.volume ?? 1)} title="Track level ${Math.round((t.volume ?? 1) * 100)}%"
+        @click=${(e) => e.stopPropagation()} @pointerdown=${(e) => e.stopPropagation()}
+        @input=${(e) => this.trackLevel(t.id, +e.target.value, false)} @change=${(e) => this.trackLevel(t.id, +e.target.value, true)}>
     </div>`;
   }
 

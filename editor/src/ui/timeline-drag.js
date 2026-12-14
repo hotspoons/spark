@@ -80,6 +80,33 @@ export const DragMixin = (Base) => class extends Base {
     });
   }
 
+  // Drag a fade handle inward to lengthen the fade (snaps to the playhead and other edges).
+  startFade(e, c, which) {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    store.select({ kind: "clip", id: c.id });
+    const from = store.snapshot(), x0 = e.clientX, f0 = c[which] || 0;
+    follow((ev) => {
+      const dx = (ev.clientX - x0) / this.zoom * (which === "fadeIn" ? 1 : -1);
+      store.update((p) => {
+        const cl = index(p).clips.get(c.id), other = which === "fadeIn" ? cl.fadeOut || 0 : cl.fadeIn || 0;
+        cl[which] = +Math.max(0, Math.min(cl.dur - other, f0 + dx)).toFixed(3);
+      }, { transient: true });
+    }, () => store.snapshot() !== from && store.update(() => {}, { from }));
+  }
+
+  // Drag the level line up or down (0–100%).
+  startLevel(e, c) {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    store.select({ kind: "clip", id: c.id });
+    const from = store.snapshot(), y0 = e.clientY, v0 = c.volume ?? 1, h = e.currentTarget.parentElement.getBoundingClientRect().height || 40;
+    follow((ev) => {
+      const v = Math.max(0, Math.min(1, v0 - (ev.clientY - y0) / h));
+      store.update((p) => (index(p).clips.get(c.id).volume = +v.toFixed(2)), { transient: true });
+    }, () => store.snapshot() !== from && store.update(() => {}, { from }));
+  }
+
   contentPoint(ev) {
     const sc = this.scroller, r = sc.getBoundingClientRect();
     return [ev.clientX - r.left + sc.scrollLeft - HEAD, ev.clientY - r.top + sc.scrollTop - RULER];

@@ -64,7 +64,17 @@ A video, GIF or audio clip on the timeline from `start` to `start + dur` that pl
   "layers": [ { "id": "a1", "asset": "a1", "volume": 1 } ],
   "timeline": [ { "at": 0, "do": "play", "target": "a1", "from": 0 }, { "at": 6, "do": "stop", "target": "a1" } ]
   ```
-- **Clip volume:** the layer's `volume` (0–1). On a video clip, set the asset's `"volume"` instead.
+- **Levels** multiply: the **track level** goes on each of its clips' assets (`"volume"`), and **mute** is the
+  asset's `"muted"` (track muted, or this clip muted). The **clip level** is the layer's `volume`. Video clips'
+  soundtracks work exactly like audio clips: the video layer takes `volume` and `fade` too.
+- **Fade in and out** use the layer's `fade`, linearly:
+  ```jsonc
+  // clip 0–6 s, fade in 1 s, fade out 1.5 s
+  { "at": 0,   "do": "set",   "target": "a1", "to": { "fade": 0 } },
+  { "at": 0,   "do": "tween", "target": "a1", "dur": 1,   "ease": "linear", "to": { "fade": 1 } },
+  { "at": 4.5, "do": "tween", "target": "a1", "dur": 1.5, "ease": "linear", "to": { "fade": 0 } }
+  ```
+- **Level automation:** keyframe `volume` (tweens on the layer), independent of the fades.
 
 ## Split, duplicate, nudge
 
@@ -99,7 +109,7 @@ previous one, using that keyframe's ease. Keyframe times are relative to the cli
 { "at": 3.5, "do": "hide", "target": "t1" }
 ```
 
-- **Keyframeable props:** clips `x y w h opacity scale rotate`, audio clips `volume`, 3-D objects
+- **Keyframeable props:** clips `x y w h opacity scale rotate` (video clips add `volume`), audio clips `volume`, 3-D objects
   `position rotation scale color opacity`, and the camera `position target fov`.
 - **Eases:** `linear in out inOut outBack outBounce outElastic`.
 - **Hand-written sparks** can skip the zero-length first tween. Start from the base props and chain.
@@ -144,10 +154,10 @@ win at the same instant.
 
 // cut: nothing extra (A ends, B starts)
 
-// audio crossfade (audio clips are layers with volume)
-{ "at": 3, "do": "set",   "target": "B", "to": { "volume": 0 } },
-{ "at": 3, "do": "tween", "target": "B", "dur": 1, "ease": "linear", "to": { "volume": 1 } },
-{ "at": 3, "do": "tween", "target": "A", "dur": 1, "ease": "linear", "to": { "volume": 0 } }
+// audio crossfade (audio clips are layers; it uses their fade)
+{ "at": 3, "do": "set",   "target": "B", "to": { "fade": 0 } },
+{ "at": 3, "do": "tween", "target": "B", "dur": 1, "ease": "linear", "to": { "fade": 1 } },
+{ "at": 3, "do": "tween", "target": "A", "dur": 1, "ease": "linear", "to": { "fade": 0 } }
 ```
 
 **Other transitions** follow the same pattern. Any prop works: rotate for a spin, y for a push up, or w and h

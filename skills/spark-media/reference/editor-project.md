@@ -31,7 +31,7 @@ Older `.spark-project.json` files (a single JSON with `mediaData: { id: dataURI 
     { "id": "m_gem",   "name": "gem.glb",   "type": "model", "file": "media/gem.glb" }
   ],
   "tracks": [                             // top of the list draws on top
-    { "id": "t_titles", "name": "Titles", "type": "visual", "muted": false, "hidden": false, "clips": [
+    { "id": "t_titles", "name": "Titles", "type": "visual", "volume": 1, "muted": false, "hidden": false, "clips": [
       { "id": "c_title", "kind": "text", "text": "Hello", "start": 0.5, "dur": 3, "in": 0, "loop": false,
         "x": 96, "y": 216, "w": 768, "h": 108, "opacity": 1, "scale": 1, "rotate": 0, "fit": "contain", "space": "overlay",
         "style": { "size": 56, "color": "#ffffff", "weight": 800, "align": "center", "background": "", "shadow": true },
@@ -42,8 +42,8 @@ Older `.spark-project.json` files (a single JSON with `mediaData: { id: dataURI 
       { "id": "c_clip", "kind": "media", "media": "m_clip", "start": 3, "dur": 3.5, "in": 0.5, "loop": false,
         "x": 0, "y": 0, "w": 960, "h": 540, "opacity": 1, "scale": 1, "rotate": 0, "fit": "cover", "space": "overlay", "volume": 1, "keys": [] } ] },
     { "id": "t_audio", "name": "Audio 1", "type": "audio", "muted": false, "hidden": false, "clips": [
-      { "id": "c_song", "kind": "media", "media": "m_song", "start": 0, "dur": 6, "in": 0, "loop": false, "volume": 0.8,
-        "keys": [ { "t": 5, "volume": 0.8 }, { "t": 6, "volume": 0 } ] } ] }
+      { "id": "c_song", "kind": "media", "media": "m_song", "start": 0, "dur": 6, "in": 0, "loop": false,
+        "volume": 0.8, "fadeIn": 0.5, "fadeOut": 1.5, "muted": false, "keys": [] } ] }
   ],
   "links": [ { "id": "l1", "from": "c_photo", "to": "c_clip", "type": "crossfade", "dur": 1 } ],
   "scene": {
@@ -75,11 +75,14 @@ Older `.spark-project.json` files (a single JSON with `mediaData: { id: dataURI 
   - `start` and `dur` are timeline seconds. `in` is the trim in-point within the file (video, GIF, audio).
   - `dur ≤ media.duration − in` unless `loop` is set.
   - Text clips have `kind: "text"`, `text` and `style`.
-  - Audio clips need only `start`, `dur`, `in`, `loop`, `volume` and `keys`.
+  - Audio clips need only `start`, `dur`, `in`, `loop`, `volume`, `fadeIn`, `fadeOut`, `muted` and `keys`.
+  - **Sound** (audio clips and video clips): `volume` is the clip level (0–1, keyable), `fadeIn` and `fadeOut`
+    are seconds, and `muted` silences the clip. Tracks have `volume` (track level) and `muted`; for video
+    tracks that mutes the videos' soundtracks. Video media may carry `hasAudio: false` (no soundtrack found).
 - **keys:**
   - `t` is relative to the clip's start (absolute for objects and the camera). Each key holds only the
     props it changes, plus an optional `ease`.
-  - Keyable props: clips `x y w h opacity scale rotate` (audio clips: `volume`), objects
+  - Keyable props: clips `x y w h opacity scale rotate` (video clips also `volume`; audio clips: `volume`), objects
     `position rotation scale color opacity`, and the camera `position target fov`.
 - **objects:**
   - `mesh` is `box`, `sphere`, `plane` or a model media id. `map` is an image, GIF or video media id, or null.

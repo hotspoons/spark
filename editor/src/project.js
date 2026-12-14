@@ -3,9 +3,10 @@
 // project
 //   size [w, h], duration, background, loop, controls { fullscreen, volume, navigate }
 //   media:  [{ id, name, type: image|gif|video|audio|model, duration?, width?, height?, thumb?, peaks? }]
-//   tracks: [{ id, name, type: visual|audio, muted, hidden, clips: [clip] }]   (top track draws on top)
+//   tracks: [{ id, name, type: visual|audio, volume, muted, hidden, clips: [clip] }]   (top track draws on top)
 //   clip:   { id, kind: media|text, media?, text?, start, dur, in, loop,
-//             x, y, w, h, opacity, scale, rotate, fit, space, depth, volume, style, keys: [{ t, ease, ...props }] }
+//             x, y, w, h, opacity, scale, rotate, fit, space, depth, style,
+//             volume, fadeIn, fadeOut, muted (sound: audio clips and video clips), keys: [{ t, ease, ...props }] }
 //   links:  [{ id, from: clipId, to: clipId, type: crossfade|slide|zoom|cut, dur }]
 //   scene:  { light, background, camera { position, target, fov, keys }, objects: [object] }
 //   object: { id, name, mesh: box|sphere|plane|<media id of a GLB>, map?, color, unlit,
@@ -15,6 +16,7 @@ export const uid = (p = "c") => p + Math.random().toString(36).slice(2, 9);
 
 export const CLIP_KEYS = ["x", "y", "w", "h", "opacity", "scale", "rotate"];
 export const AUDIO_KEYS = ["volume"];
+export const VIDEO_KEYS = [...CLIP_KEYS, "volume"];
 export const OBJECT_KEYS = ["position", "rotation", "scale", "color", "opacity"];
 export const CAMERA_KEYS = ["position", "target", "fov"];
 export const TRANSITIONS = ["crossfade", "slide", "zoom", "cut"];
@@ -40,7 +42,12 @@ export function newProject(title = "Untitled spark") {
   };
 }
 
-export const newTrack = (type, name) => ({ id: uid("t"), name, type, muted: false, hidden: false, clips: [] });
+export const newTrack = (type, name) => ({ id: uid("t"), name, type, volume: 1, muted: false, hidden: false, clips: [] });
+
+// Which props a clip's keyframes hold: audio clips their level, video clips their layout and level.
+export const keyPropsFor = (clip, track, media) => (track?.type === "audio" ? AUDIO_KEYS : media?.type === "video" ? VIDEO_KEYS : CLIP_KEYS);
+// Whether a clip makes sound (video without a detected audio track doesn't).
+export const hasSound = (clip, track, media) => track?.type === "audio" || (media?.type === "video" && media.hasAudio !== false);
 
 // A clip for a media item (or text) dropped at `start` seconds, fitted inside the stage.
 export function newClip(project, media, start) {
@@ -50,13 +57,14 @@ export function newClip(project, media, start) {
     return { ...base, kind: "text", text: "Your text", dur: 3, x: W * 0.1, y: H * 0.4, w: W * 0.8, h: H * 0.2, fit: "contain", space: "overlay",
       style: { size: 56, color: "#ffffff", weight: 800, align: "center", background: "", shadow: true } };
   }
-  if (media.type === "audio") return { ...base, kind: "media", media: media.id, dur: media.duration || 5, volume: 1 };
+  const sound = { volume: 1, fadeIn: 0, fadeOut: 0, muted: false };
+  if (media.type === "audio") return { ...base, kind: "media", media: media.id, dur: media.duration || 5, ...sound };
   const intrinsic = media.type === "video" || media.type === "gif" ? media.duration : 0;
   let w = media.width || W, h = media.height || H;
   const s = Math.min(W / w, H / h, 1);
   w = Math.round(w * s);
   h = Math.round(h * s);
-  return { ...base, kind: "media", media: media.id, dur: intrinsic || 5, loop: media.type === "gif", x: Math.round((W - w) / 2), y: Math.round((H - h) / 2), w, h, fit: "cover", space: "overlay", volume: 1 };
+  return { ...base, kind: "media", media: media.id, dur: intrinsic || 5, loop: media.type === "gif", x: Math.round((W - w) / 2), y: Math.round((H - h) / 2), w, h, fit: "cover", space: "overlay", ...sound };
 }
 
 export function newObject(mesh, name) {

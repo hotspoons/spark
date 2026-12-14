@@ -8,6 +8,7 @@ import * as act from "../actions.js";
 import { icon } from "../foyer/icons.js";
 import { showContextMenu } from "../foyer/context-menu.js";
 import { toast } from "../foyer/toast.js";
+import { THEMES, THEME_META, getTheme, setTheme, applyTheme, onThemeChange } from "../foyer/theme.js";
 import { base } from "./styles.js";
 import "./palette.js";
 import "./preview.js";
@@ -61,6 +62,8 @@ class SparkEditor extends LitElement {
 
   async connectedCallback() {
     super.connectedCallback();
+    applyTheme();
+    onThemeChange(() => this.requestUpdate());
     window.addEventListener("keydown", (this._onKey = (e) => this.onKey(e)));
     window.addEventListener("dragover", (this._onDragOver = (e) => this.onDragOver(e)));
     window.addEventListener("dragleave", (this._onDragLeave = (e) => !e.relatedTarget && (this._dropping = false)));
@@ -139,6 +142,13 @@ class SparkEditor extends LitElement {
     ]);
   }
 
+  themeMenu(e) {
+    this.menu(e, [
+      { heading: "Theme" },
+      ...THEMES.map((t) => ({ label: `${THEME_META[t].label}${t === getTheme() ? "  ✓" : ""}`, icon: THEME_META[t].icon, action: () => setTheme(t) })),
+    ]);
+  }
+
   exportMenu(e) {
     this.menu(e, [
       { heading: "Export" },
@@ -169,6 +179,7 @@ class SparkEditor extends LitElement {
         <button class="btn icon ghost" title="Undo (${mod}Z)" ?disabled=${!store.past.length} @click=${() => store.undo()}>${icon("arrow-uturn-left", 16)}</button>
         <button class="btn icon ghost" title="Redo (${mod}⇧Z)" ?disabled=${!store.future.length} @click=${() => store.redo()}>${icon("arrow-uturn-right", 16)}</button>
         <span class="grow"></span>
+        <button class="btn icon ghost" title="Theme: ${THEME_META[getTheme()].label}" @click=${this.themeMenu}>${icon(THEME_META[getTheme()].icon, 16)}</button>
         <span class="chip ${this._persistent ? "" : "warn"}" title=${this._persistent ? "Projects and media are kept in this browser (IndexedDB)" : "No browser storage here: save a project file to keep your work"}>
           ${this._persistent ? (store.saved ? "Saved in this browser" : "Saving…") : "Not saved: storage unavailable"}
         </span>

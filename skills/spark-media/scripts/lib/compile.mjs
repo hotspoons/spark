@@ -3,6 +3,7 @@
 // editor/src/project.js
 var CLIP_KEYS = ["x", "y", "w", "h", "opacity", "scale", "rotate"];
 var AUDIO_KEYS = ["volume"];
+var VIDEO_KEYS = [...CLIP_KEYS, "volume"];
 var OBJECT_KEYS = ["position", "rotation", "scale", "color", "opacity"];
 var CAMERA_KEYS = ["position", "target", "fov"];
 var end = (c) => c.start + c.dur;
@@ -31,6 +32,14 @@ function keyTweens(push, target, keys, offset, props, map = (p, v) => v) {
     if (Object.keys(to).length) push({ at: r3(offset + prev), do: "tween", target, dur: r3(Math.max(1e-3, k.t - prev)), ease: k.ease || "inOut", to });
     prev = k.t;
   }
+}
+function fades(push, id, c) {
+  const fi = Math.min(c.fadeIn || 0, c.dur), fo = Math.min(c.fadeOut || 0, c.dur - fi);
+  if (fi > 0) {
+    push({ at: r3(c.start), do: "set", target: id, to: { fade: 0 } });
+    push({ at: r3(c.start), do: "tween", target: id, dur: r3(fi), ease: "linear", to: { fade: 1 } });
+  }
+  if (fo > 0) push({ at: r3(end(c) - fo), do: "tween", target: id, dur: r3(fo), ease: "linear", to: { fade: 0 } });
 }
 function compile(p, src) {
   const [W, H] = p.size;
@@ -87,19 +96,21 @@ function compile(p, src) {
       const md = c.kind === "media" ? media.get(c.media) : null;
       if (c.kind === "media" && (!md || !src(c.media))) continue;
       const id = c.id, stop = until.get(id) ?? end(c);
+      const sound = { volume: t.volume ?? 1, muted: t.muted || c.muted || void 0 };
       if (t.type === "audio") {
-        m.assets[id] = { src: src(c.media), type: "audio", loop: c.loop || void 0, muted: t.muted || void 0 };
+        m.assets[id] = { src: src(c.media), type: "audio", loop: c.loop || void 0, ...sound };
         m.layers.push({ id, asset: id, volume: c.volume ?? 1 });
         push({ at: r3(c.start), do: "play", target: id, from: r3(c.in) });
         push({ at: r3(stop), do: "stop", target: id });
         keyTweens(push, id, c.keys, c.start, AUDIO_KEYS);
+        fades(push, id, c);
         continue;
       }
       const L = { id, x: c.x, y: c.y, w: c.w, h: c.h, opacity: c.opacity, scale: c.scale, rotate: c.rotate, visible: false };
       if (c.kind === "text") Object.assign(L, { text: c.text, style: textStyle(c.style) });
       else {
-        m.assets[id] = { src: src(c.media), type: md.type === "gif" ? "image" : md.type, animated: md.type === "gif" || void 0, loop: c.loop || void 0, muted: t.muted || void 0, volume: c.volume ?? 1 };
-        Object.assign(L, { asset: id, fit: c.fit || "cover" });
+        m.assets[id] = { src: src(c.media), type: md.type === "gif" ? "image" : md.type, animated: md.type === "gif" || void 0, loop: c.loop || void 0, ...md.type === "video" ? sound : {} };
+        Object.assign(L, { asset: id, fit: c.fit || "cover" }, md.type === "video" ? { volume: c.volume ?? 1 } : {});
       }
       if (c.space === "world" && sc.objects.length) Object.assign(L, { space: "world", ...c.depth ? { depth: c.depth } : {} });
       m.layers.push(L);
@@ -109,16 +120,17 @@ function compile(p, src) {
         push({ at: r3(c.start), do: "play", target: id, from: r3(c.in) });
         if (stop < p.duration) push({ at: r3(stop), do: "stop", target: id });
       }
-      keyTweens(push, id, c.keys, c.start, CLIP_KEYS);
+      keyTweens(push, id, c.keys, c.start, md?.type === "video" ? VIDEO_KEYS : CLIP_KEYS);
+      if (md?.type === "video") fades(push, id, c);
     }
   }
   for (const l of links) {
     if (l.type === "cut") continue;
     const a = clips.get(l.from), b = clips.get(l.to), at = r3(b.start), dur = r3(Math.max(0.05, l.dur));
     if (trackOf.get(a.id).type === "audio") {
-      push({ at, do: "set", target: b.id, to: { volume: 0 } });
-      push({ at, do: "tween", target: b.id, dur, ease: "linear", to: { volume: b.volume ?? 1 } });
-      push({ at, do: "tween", target: a.id, dur, ease: "linear", to: { volume: 0 } });
+      push({ at, do: "set", target: b.id, to: { fade: 0 } });
+      push({ at, do: "tween", target: b.id, dur, ease: "linear", to: { fade: 1 } });
+      push({ at, do: "tween", target: a.id, dur, ease: "linear", to: { fade: 0 } });
       continue;
     }
     if (l.type === "crossfade") {

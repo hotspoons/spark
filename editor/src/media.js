@@ -28,6 +28,17 @@ function thumbFrom(src, w, h) {
   return c.toDataURL("image/jpeg", 0.75);
 }
 
+function peaksFrom(buf) {
+  const ch = buf.getChannelData(0), n = 200, step = Math.floor(ch.length / n) || 1, peaks = [];
+  for (let i = 0; i < n; i++) {
+    let m = 0;
+    for (let j = i * step; j < (i + 1) * step && j < ch.length; j += 16) m = Math.max(m, Math.abs(ch[j]));
+    peaks.push(+m.toFixed(3));
+  }
+  return peaks;
+}
+const peaksOf = async (blob) => peaksFrom(await new OfflineAudioContext(1, 44100, 44100).decodeAudioData(await blob.arrayBuffer()));
+
 async function probe(meta, blob, url) {
   if (meta.type === "image") {
     const img = new Image();
@@ -45,15 +56,15 @@ async function probe(meta, blob, url) {
     v.currentTime = Math.min(1, v.duration / 2);
     await once(v, "seeked");
     Object.assign(meta, { width: v.videoWidth, height: v.videoHeight, duration: v.duration, thumb: thumbFrom(v, v.videoWidth, v.videoHeight) });
+    // Its soundtrack, if the browser can decode one: whether it has sound, and peaks for the waveform.
+    try {
+      Object.assign(meta, { hasAudio: true, peaks: await peaksOf(blob) });
+    } catch {
+      meta.hasAudio = false;
+    }
   } else if (meta.type === "audio") {
     const buf = await new OfflineAudioContext(1, 44100, 44100).decodeAudioData(await blob.arrayBuffer());
-    const ch = buf.getChannelData(0), n = 200, step = Math.floor(ch.length / n) || 1, peaks = [];
-    for (let i = 0; i < n; i++) {
-      let m = 0;
-      for (let j = i * step; j < (i + 1) * step && j < ch.length; j += 16) m = Math.max(m, Math.abs(ch[j]));
-      peaks.push(+m.toFixed(3));
-    }
-    Object.assign(meta, { duration: buf.duration, peaks });
+    Object.assign(meta, { duration: buf.duration, peaks: peaksFrom(buf) });
   } else if (meta.type === "model") {
     const parts = parseGLB(await blob.arrayBuffer());
     meta.triangles = parts.reduce((n, p) => n + p.data.length / 24, 0);
