@@ -45,12 +45,45 @@ export class Scene {
 
   upload(parts) {
     const gl = this.gl;
-    return parts.map(({ data, color }) => {
+    return parts.map(({ data, color, texture }) => {
       const vbo = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
       gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-      return { vbo, count: data.length / 8, color };
+      const part = { vbo, count: data.length / 8, color };
+      if (texture) this.modelTexture(texture).then((t) => (part.tex = t), (e) => console.warn("spark: model texture", e.message));
+      return part;
     });
+  }
+
+  // A GLB's own texture: decoded once per image, resized to a power of two (glTF textures repeat, which
+  // WebGL 1 only does for power-of-two sizes) and mipmapped.
+  modelTexture({ key, mime, bytes }) {
+    this.modelTextures ||= new Map();
+    if (this.modelTextures.has(key)) return this.modelTextures.get(key);
+    const gl = this.gl;
+    const p = createImageBitmap(new Blob([bytes], { type: mime })).then((img) => {
+      const pot = (n) => Math.min(2048, 2 ** Math.round(Math.log2(Math.max(1, n))));
+      let src = img;
+      if (img.width !== pot(img.width) || img.height !== pot(img.height)) {
+        src = Object.assign(document.createElement("canvas"), { width: pot(img.width), height: pot(img.height) });
+        src.getContext("2d").drawImage(img, 0, 0, src.width, src.height);
+      }
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.REPEAT], [gl.TEXTURE_WRAP_T, gl.REPEAT]])
+        gl.texParameteri(gl.TEXTURE_2D, k, v);
+      return tex;
+    });
+    this.modelTextures.set(key, p);
+    (this.pending ||= []).push(p.catch(() => {}));
+    return p;
+  }
+
+  // Resolves once every model and model texture asked for so far has loaded (for offline rendering).
+  async settled() {
+    for (let n = 0; n < 3; n++) await Promise.all([...(this.pending || []), ...(this.loadingModels || [])]);
   }
 
   mesh(name) {
@@ -60,7 +93,10 @@ export class Scene {
     else {
       const a = this.assets[name];
       if (a?.type !== "model") console.warn(`spark: no mesh or model asset named "${name}"`);
-      else a.load().then((parts) => this.meshes.set(name, this.upload(parts)), (e) => console.warn("spark: model", name, e));
+      else {
+        const loaded = a.load().then((parts) => this.meshes.set(name, this.upload(parts)), (e) => console.warn("spark: model", name, e));
+        (this.loadingModels ||= []).push(loaded);
+      }
     }
     this.meshes.set(name, m);
     return m;
@@ -107,14 +143,15 @@ export class Scene {
       const model = trs(s.position, s.rotation, s.scale);
       gl.uniformMatrix4fv(L.mvp, false, mul(view, model));
       gl.uniformMatrix4fv(L.model, false, model);
-      const tex = s.map ? this.texture(s.map) : null;
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.uniform1f(L.useTex, tex ? 1 : 0);
+      const map = s.map ? this.texture(s.map) : null; // a node's map overrides the model's own textures
       gl.uniform1f(L.unlit, s.unlit ? 1 : 0);
       // A node's own color replaces the model's material colors; opacity fades either.
       const own = s.color ? toColor(s.color) : null, op = (s.opacity ?? 1) * (s.alpha ?? 1);
       for (const p of parts) {
+        const tex = map || p.tex || null;
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.uniform1f(L.useTex, tex ? 1 : 0);
         const c = own || p.color;
         gl.uniform4f(L.color, c[0], c[1], c[2], c[3] * op);
         gl.bindBuffer(gl.ARRAY_BUFFER, p.vbo);

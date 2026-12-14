@@ -36,16 +36,35 @@ self-contained file). Use the library straight from Pages with
 - **Keyframes:** press K (or "◆ Key") to key a clip's position, size, scale, rotation and opacity (plus the
   level for video and audio clips) at the playhead. Pick each keyframe's easing. Selecting a keyframe makes the
   inspector and the preview's drag box edit that keyframe.
-- **3-D scene:** boxes, spheres, planes and GLB models (textured with an image, GIF or video). Each is a bar on
-  the timeline that you can move, trim (when it appears and disappears), fade and keyframe, plus a keyframed
-  camera.
+- **3-D scene:** boxes, spheres, planes and GLB models. Models bring their own embedded textures, and any
+  object can be textured with an image, GIF or video. Each is a bar on the timeline that you can move, trim
+  (when it appears and disappears), fade and keyframe, plus a keyframed camera.
+- **Stacking order:** the order of the track list, top track on top. The 3-D scene is a track too, so drag its
+  row above a video to draw 3-D objects over it. Any track reorders by dragging its header.
+- **Layout:** drag the bars beside the preview to resize the library and inspector, or hide and show them with
+  the top-bar buttons. The layout is remembered.
 - **Right-click** anything for its options: clips (split, loop, mute, fades, fade colour), tracks, empty lanes,
   3-D objects, the camera, transitions and library items. 2-D clips can be overlays or pinned in the scene.
 - **Preview:** a live Spark player that follows the playhead. Drag or resize the selected clip right on it.
 - **Saving:** undo/redo, autosave to the browser, a project list, and **`.spark` project files**: one zip
   holding `project.json` and the media, which opens with Project > Open project file (or by dropping it on the
   editor). Older `.spark-project.json` files still open.
-- **Export:** a self-contained HTML page, a `.spark.json` manifest, or a **video** (see below).
+- **Export:** a self-contained HTML page, a `.spark.json` manifest, a **spark bundle** (a zip of `spark.json`
+  plus its media, playable by URL), a **share link**, or a **video** (see below).
+
+### Sharing and the viewer
+
+**<https://hotspoons.github.io/spark/view/>** plays a spark from any of these:
+
+- `?url=https://…/show.spark.json` or `?url=https://…/bundle.zip`. Remote hosts must allow cross-origin
+  requests.
+- A `#spark=` link (base64url JSON).
+- A `#sparkz=` link: compressed bytes of the JSON, or of a whole bundle with media, so the link is the spark.
+- A file dropped on the page or chosen there.
+
+In the editor, Export → **Share link…** packs the project into a `#sparkz=` viewer link when it fits (up to
+about 2 MB; chat apps may cut long links). For bigger sparks, download the bundle, host it anywhere, and paste
+its address to get a `?url=` viewer link.
 
 ### Video export
 
@@ -59,7 +78,7 @@ reach the file, and the render can run faster or slower than real time.
   fade.
 - **Encoding:** done by the browser's WebCodecs encoders, with H.264, HEVC, AV1 or VP9 video and AAC or Opus
   audio, whichever the browser offers. [Mediabunny](https://mediabunny.dev) packages it as MP4 or WebM.
-- **Options:** resolution (stage size, half, 720p, 1080p, 1440p, double), 24–60 fps, four quality levels, and
+- **Options:** resolution (stage size, half, 720p, 1080p, 1440p, 4K, double), 24–60 fps, four quality levels, and
   sound on or off, with a progress bar, time left and Cancel.
 - **No encoders?** "Frames (zip)" exports every frame as PNG plus the sound as WAV, with the ffmpeg command
   to join them.
@@ -116,8 +135,9 @@ compiler (`scripts/lib/compile.mjs`).
 <figure data-spark="data:application/json;base64,eyJzcGFyayI6MSwi…"></figure>
 <figure data-spark="data:application/zip;base64,UEsDBBQAAAAAA…"></figure>
 
-<!-- 3. A link anyone can paste: the manifest is base64url JSON after #spark= -->
+<!-- 3. A link anyone can paste: base64url JSON after #spark=, or compressed JSON/zip after #sparkz= -->
 <a href="https://example.com/#spark=eyJzaXplIjpb…">Watch the spark</a>
+<a href="https://hotspoons.github.io/spark/view/#sparkz=…">Watch the spark (media inside the link)</a>
 
 <script src="spark.min.js"></script>
 ```
@@ -224,6 +244,7 @@ Sources are in `src/`: `spark.js` (discovery and API), `player.js`, `controls.js
 
 ## Limits (v0.1)
 
-- GLB only (no `.gltf` with external files). Base-colour factors are read, but textures, skins and morphs are not.
+- GLB only (no `.gltf` with external files). Base-colour factors and textures are read; normal maps, PBR
+  lighting, skins and morph targets aren't.
 - Browsers need a click before playing sound, so players start paused with a play button.
 - The demo page (`demo/`) has five sparks (a tour, overlay vs world, on the beat, GIF clock, easing) plus the no-plugin view and a link spark. `demo/generate.mjs` writes the two computed manifests. The demo media is generated stand-in material: a gradient, a Mandelbrot dive, a GIF cut from it, a synth jingle and a crystal model.

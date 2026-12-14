@@ -15,9 +15,10 @@ copied here as `scripts/lib/compile.mjs`). The examples assume a 960×540 stage.
 
 ## Tracks, clips and stacking
 
-Tracks are stacking order. The editor's top track draws on top, so its clips are the **last** layers. The
-3-D scene draws beneath every track, so it's the **first** layer. Each clip is a layer that starts hidden
-and is shown for its time span:
+Tracks are stacking order. The editor's top track draws on top, so its clips are the **last** layers. The 3-D
+scene has a track of its own (`"type": "scene"`), so the scene layer goes wherever that track sits. By default
+that's under the video tracks (first layer). Drag it above a video track and it comes after that track's
+layers. Each clip is a layer that starts hidden and is shown for its time span:
 
 ```jsonc
 "layers": [

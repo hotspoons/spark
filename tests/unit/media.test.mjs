@@ -69,3 +69,22 @@ describe("GLB reader and primitives", () => {
     assert.equal(primitives.sphere()[0].data.length / 8, 32 * 18 * 6);
   });
 });
+
+describe("GLB textures", () => {
+  const parts = parseGLB(asset("textured.glb").buffer.slice(0));
+  test("the base-colour texture comes out with the part: its image bytes and type", () => {
+    assert.equal(parts.length, 1);
+    const t = parts[0].texture;
+    assert.equal(t.mime, "image/png");
+    assert.deepEqual([...t.bytes.slice(0, 4)], [0x89, 0x50, 0x4e, 0x47]);
+    assert.deepEqual(t.bytes, asset("tiny.png"));
+  });
+  test("indexed triangles are expanded; normalized 16-bit UVs map to 0..1 (v flipped for WebGL)", () => {
+    const d = parts[0].data;
+    assert.equal(d.length / 8, 36);
+    const uvs = Array.from({ length: d.length / 8 }, (_, i) => [d[i * 8 + 6], d[i * 8 + 7]]);
+    assert.ok(uvs.every(([u, v]) => u >= 0 && u <= 1 && v >= 0 && v <= 1));
+    assert.ok(uvs.some(([u]) => near(u, 1, 1e-4)) && uvs.some(([u]) => near(u, 0, 1e-4)));
+  });
+  test("a model without a texture has none", () => assert.equal(parseGLB(asset("crystal.glb").buffer.slice(0))[0].texture, undefined));
+});

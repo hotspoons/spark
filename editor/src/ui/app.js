@@ -17,12 +17,13 @@ import "./transport.js";
 import "./timeline.js";
 import "./projects-dialog.js";
 import "./render-dialog.js";
+import "./share-dialog.js";
 
 const typing = (e) => e.composedPath().some((n) => n.tagName === "INPUT" || n.tagName === "TEXTAREA" || n.tagName === "SELECT" || n.isContentEditable);
 const mod = navigator.platform?.startsWith("Mac") ? "⌘" : "Ctrl+";
 
 class SparkEditor extends LitElement {
-  static properties = { _timelineH: { state: true }, _dropping: { state: true }, _persistent: { state: true } };
+  static properties = { _timelineH: { state: true }, _dropping: { state: true }, _persistent: { state: true }, _layout: { state: true } };
 
   static styles = [
     base,
@@ -39,9 +40,12 @@ class SparkEditor extends LitElement {
       .grow { flex: 1; }
       .chip { font-size: 11px; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--color-border); color: var(--color-text-muted); white-space: nowrap; }
       .chip.warn { color: var(--color-warning); border-color: color-mix(in oklab, var(--color-warning) 60%, transparent); }
-      .main { display: grid; grid-template-columns: 250px minmax(0, 1fr) 300px; min-height: 0; }
-      se-palette { border-right: 1px solid var(--color-border); min-height: 0; }
-      se-inspector { border-left: 1px solid var(--color-border); min-height: 0; }
+      .main { display: grid; min-height: 0; }
+      se-palette, se-inspector { min-height: 0; min-width: 0; overflow: hidden; }
+      /* hidden panels keep their (zero-width) grid slots, so the preview stays in the middle column */
+      .main > .hidden { visibility: hidden; pointer-events: none; overflow: hidden; }
+      .vsplit { cursor: col-resize; background: var(--color-surface-elevated); border-left: 1px solid var(--color-border); border-right: 1px solid var(--color-border); }
+      .vsplit:hover, .vsplit.drag { background: color-mix(in oklab, var(--color-accent) 40%, var(--color-surface-elevated)); }
       .split { cursor: ns-resize; background: var(--color-surface-elevated); border-top: 1px solid var(--color-border); }
       .split:hover { background: color-mix(in oklab, var(--color-accent) 40%, var(--color-surface-elevated)); }
       se-timeline { min-height: 120px; }
@@ -57,6 +61,9 @@ class SparkEditor extends LitElement {
   constructor() {
     super();
     this._timelineH = Math.round(window.innerHeight * 0.36);
+    // Panel layout (library and inspector widths, shown or hidden), remembered where storage allows.
+    this._layout = { left: 250, right: 300, showLeft: true, showRight: true };
+    try { Object.assign(this._layout, JSON.parse(localStorage.getItem("spark-editor.layout") || "{}")); } catch {}
     this._persistent = true;
     store.addEventListener("change", (e) => (e.detail === "project" || e.detail === "saved") && this.requestUpdate());
   }
@@ -154,9 +161,29 @@ class SparkEditor extends LitElement {
     this.menu(e, [
       { heading: "Export" },
       { label: "Video (MP4 / WebM)…", icon: "computer-desktop", action: () => this.renderRoot.querySelector("se-render").open() },
+      { label: "Share link…", icon: "paper-airplane", action: () => this.renderRoot.querySelector("se-share").open() },
       { label: "Self-contained HTML page", icon: "globe-alt", action: () => act.exportHtml() },
+      { label: "Spark bundle (.zip: manifest + media)", icon: "arrow-down-tray", action: () => act.exportBundle() },
       { label: "Spark manifest (.spark.json)", icon: "document-text", action: () => act.exportManifest() },
     ]);
+  }
+
+  setLayout(patch) {
+    this._layout = { ...this._layout, ...patch };
+    try { localStorage.setItem("spark-editor.layout", JSON.stringify(this._layout)); } catch {}
+  }
+
+  // Drag the bar between the preview and the library (side "left") or the inspector ("right").
+  startSide(e, side) {
+    const x0 = e.clientX, w0 = this._layout[side], bar = e.currentTarget;
+    bar.classList.add("drag");
+    const move = (ev) => {
+      const w = Math.round(w0 + (side === "left" ? 1 : -1) * (ev.clientX - x0));
+      this.setLayout({ [side]: Math.max(180, Math.min(Math.round(window.innerWidth * 0.45), w)) });
+    };
+    const up = () => (bar.classList.remove("drag"), window.removeEventListener("pointermove", move), window.removeEventListener("pointerup", up));
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
   }
 
   startSplit(e) {
@@ -168,7 +195,7 @@ class SparkEditor extends LitElement {
   }
 
   render() {
-    const p = store.project;
+    const p = store.project, L = this._layout;
     return html`
       <header>
         <div class="logo"><b>✦</b> Spark Editor</div>
@@ -181,6 +208,10 @@ class SparkEditor extends LitElement {
         <button class="btn icon ghost" title="Undo (${mod}Z)" ?disabled=${!store.past.length} @click=${() => store.undo()}>${icon("arrow-uturn-left", 16)}</button>
         <button class="btn icon ghost" title="Redo (${mod}⇧Z)" ?disabled=${!store.future.length} @click=${() => store.redo()}>${icon("arrow-uturn-right", 16)}</button>
         <span class="grow"></span>
+        <button class="btn icon ghost ${this._layout.showLeft ? "" : "on"}" title="${this._layout.showLeft ? "Hide" : "Show"} the library" aria-label="Toggle the library"
+          @click=${() => this.setLayout({ showLeft: !this._layout.showLeft })}>${icon("dock-left", 16)}</button>
+        <button class="btn icon ghost ${this._layout.showRight ? "" : "on"}" title="${this._layout.showRight ? "Hide" : "Show"} the inspector" aria-label="Toggle the inspector"
+          @click=${() => this.setLayout({ showRight: !this._layout.showRight })}>${icon("dock-right", 16)}</button>
         <button class="btn icon ghost" title="Theme: ${THEME_META[getTheme()].label}" @click=${this.themeMenu}>${icon(THEME_META[getTheme()].icon, 16)}</button>
         <span class="chip ${this._persistent ? "" : "warn"}" title=${this._persistent ? "Projects and media are kept in this browser (IndexedDB)" : "No browser storage here: save a project file to keep your work"}>
           ${this._persistent ? (store.saved ? "Saved in this browser" : "Saving…") : "Not saved: storage unavailable"}
@@ -188,16 +219,19 @@ class SparkEditor extends LitElement {
         <input id="media" type="file" multiple accept="image/*,video/*,audio/*,.glb,.gif,.zip,application/zip" @change=${(e) => (act.importFiles([...e.target.files]), (e.target.value = ""))}>
         <input id="projfile" type="file" accept=".spark,.json" @change=${(e) => (e.target.files[0] && act.openProjectFile(e.target.files[0]), (e.target.value = ""))}>
       </header>
-      <div class="main">
-        <se-palette></se-palette>
+      <div class="main" style="grid-template-columns:${L.showLeft ? `${L.left}px 5px` : "0 0"} minmax(0, 1fr) ${L.showRight ? `5px ${L.right}px` : "0 0"}">
+        <se-palette class=${L.showLeft ? "" : "hidden"}></se-palette>
+        <div class="vsplit ${L.showLeft ? "" : "hidden"}" title="Drag to resize the library" @pointerdown=${(e) => this.startSide(e, "left")}></div>
         <se-preview></se-preview>
-        <se-inspector></se-inspector>
+        <div class="vsplit ${L.showRight ? "" : "hidden"}" title="Drag to resize the inspector" @pointerdown=${(e) => this.startSide(e, "right")}></div>
+        <se-inspector class=${L.showRight ? "" : "hidden"}></se-inspector>
       </div>
       <div class="split" @pointerdown=${this.startSplit} title="Drag to resize the timeline"></div>
       <se-transport .editor=${this}></se-transport>
       <se-timeline style="height:${this._timelineH}px"></se-timeline>
       <se-projects></se-projects>
       <se-render></se-render>
+      <se-share></se-share>
       ${this._dropping ? html`<div class="drop">Drop images, GIFs, video, audio, GLB models or a zip of them to import, or a .spark project to open it</div>` : ""}
     `;
   }

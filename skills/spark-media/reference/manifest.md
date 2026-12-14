@@ -126,8 +126,10 @@ the plane.
   - `rotation` is Euler angles in **radians**, applied X, then Y, then Z.
   - `scale` is a number or `[x, y, z]`.
   - `opacity`, `alpha` (a fade multiplier) and `visible` work as on layers. `show` and `hide` events give a node a time span.
-- **Supported:** GLB only, with node transforms and `baseColorFactor` colours. Textures inside GLBs, skins
-  and morph targets aren't supported.
+- **Supported:** GLB only, with node transforms, `baseColorFactor` colours and embedded base-colour textures
+  (PNG/JPEG/WebP, any texture-coordinate format). Normal maps, PBR lighting, skins and morph targets aren't
+  supported. A node's `color` tints a textured model (white keeps it as authored). Leave `color` out to keep
+  the model's own materials.
 
 ## Timeline events
 
@@ -207,8 +209,13 @@ Every player has play/pause (Space, a click on the stage, a big centre button) a
 <figure data-spark="data:application/json;base64,eyJzcGFyayI6MSwi…"></figure>
 <figure data-spark="data:application/zip;base64,UEsDBBQAAAAAA…"></figure>
 
-<!-- 3. A link that's a player where the script runs, and a plain link anywhere else -->
+<!-- 3. A link that's a player where the script runs, and a plain link anywhere else:
+     #spark=  base64url of the manifest JSON
+     #sparkz= base64url of deflate-raw-compressed bytes: the JSON, or a zip of spark.json + media -->
 <a href="https://example.com/#spark=BASE64URL_OF_THE_MANIFEST_JSON">Watch</a>
+
+<!-- The Spark viewer plays any of these as a page of its own:
+     https://hotspoons.github.io/spark/view/?url=<.spark.json or .zip URL>   …/view/#spark=…   …/view/#sparkz=… -->
 
 <script src="https://hotspoons.github.io/spark/spark.min.js"></script>
 ```
@@ -224,7 +231,8 @@ Every player has play/pause (Space, a click on the stage, a big centre button) a
 ## Runtime API
 
 ```js
-window.Spark = { mount(el), scan(root?), encode(manifest), decode(str), toDataUri(manifest), Player, VERSION }
+window.Spark = { mount(el), scan(root?), encode(manifest), decode(str), decodeLink(href), toDataUri(manifest), Player, VERSION }
+// decodeLink: async, reads #spark= or #sparkz= from a URL into a manifest
 // encode/decode: base64url for #spark= links; toDataUri: "data:application/json;base64,…" for data-spark
 // window.SPARK_MANUAL = true before the script loads: no automatic scanning.
 const player = await Spark.mount(figureEl);        // or new Spark.Player(manifest, hostEl, { base, ui: false })

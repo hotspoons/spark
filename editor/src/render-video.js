@@ -19,7 +19,7 @@ const even = (n) => Math.max(2, Math.round(n / 2) * 2); // H.264 needs even dime
 // Output size for a resolution choice, keeping the stage's aspect ratio.
 export function outputSize(project, choice) {
   const [W, H] = project.size, landscape = W >= H;
-  const target = { "720p": 720, "1080p": 1080, "1440p": 1440 }[choice];
+  const target = { "720p": 720, "1080p": 1080, "1440p": 1440, "2160p": 2160 }[choice];
   if (target) return landscape ? [even((W / H) * target), even(target)] : [even(target), even((H / W) * target)];
   const k = choice === "half" ? 0.5 : choice === "double" ? 2 : 1;
   return [even(W * k), even(H * k)];

@@ -1,7 +1,7 @@
 // Editor: the timeline. Everything is done with the mouse and keyboard; results are read from the project
 // and from the live preview player.
 import { test, expect } from "@playwright/test";
-import { openEditor, ed, clips, samples, zoom, clipEl, drag, box, menuItems, menuPick, physicalKey } from "./editor-helpers.mjs";
+import { openEditor, ed, clips, samples, zoom, clipEl, drag, box, menuItems, menuPick, physicalKey, laneOf, headOf } from "./editor-helpers.mjs";
 
 // A project with a 4 s image clip at 0 and the 5 s video at 6 on Video 1, and the jingle on Audio 1.
 async function setup(page) {
@@ -36,10 +36,10 @@ test.describe("clips", () => {
     const { c } = await setup(page);
     await ed(page, (p, s, a) => a.addTrack("visual"));
     const b = await box(clipEl(page, c.img));
-    const dest = await box(page.locator("se-timeline .row").nth(1).locator(".lane"));
+    const dest = await box(laneOf(page, "Video 2"));
     await drag(page, ...lower(b), 0, dest.y + dest.height / 2 - lower(b)[1]);
     expect((await clip(page, c.img)).track).toBe("Video 2");
-    const aud = await box(page.locator("se-timeline .row").nth(2).locator(".lane"));
+    const aud = await box(laneOf(page, "Audio 1"));
     const b2 = await box(clipEl(page, c.img));
     await drag(page, ...lower(b2), 0, aud.y + aud.height / 2 - lower(b2)[1]);
     expect((await clip(page, c.img)).track).not.toBe("Audio 1");
@@ -196,11 +196,11 @@ test.describe("fades and levels", () => {
     const lvl = (await clip(page, c.aud)).volume;
     expect(lvl).toBeGreaterThan(0.3);
     expect(lvl).toBeLessThan(0.7);
-    await ed(page, (p, s) => s.update((d) => (d.tracks[1].volume = 0.5)));
+    await ed(page, (p, s) => s.update((d) => (d.tracks.find((t) => t.type === "audio").volume = 0.5)));
     await ed(page, (p, s) => s.seek(2));
     await expect.poll(() => page.evaluate((id) => +document.querySelector("spark-editor").shadowRoot.querySelector("se-preview").player.assets[id].el.volume.toFixed(2), c.aud)).toBeCloseTo(lvl * 0.5, 2);
-    await page.locator("se-timeline .head").nth(1).locator("button[title='Mute']").click();
-    expect(await ed(page, (p) => p.tracks[1].muted)).toBe(true);
+    await headOf(page, "Audio 1").locator("button[title='Mute']").click();
+    expect(await ed(page, (p) => p.tracks.find((t) => t.type === "audio").muted)).toBe(true);
   });
 });
 
@@ -242,6 +242,36 @@ test.describe("3-D objects and the camera", () => {
   });
 });
 
+test.describe("stacking order", () => {
+  test("drag the 3-D scene's row above a video track and the scene draws over it", async ({ page }) => {
+    const { c } = await setup(page);
+    await ed(page, (p, s, a) => a.addObject("box"));
+    const order = () => page.evaluate(() => document.querySelector("spark-editor").shadowRoot.querySelector("se-preview").player?.layers.map((l) => l.id));
+    await expect.poll(async () => (await order())?.[0]).toBe("scene"); // beneath, as before
+    const head = await box(page.locator("se-timeline .head.scene")), top = await box(headOf(page, "Video 1"));
+    await drag(page, head.x + 20, head.y + head.height / 2, 0, top.y + 4 - (head.y + head.height / 2));
+    expect(await ed(page, (p) => p.tracks.map((t) => t.type))).toEqual(["scene", "visual", "audio"]);
+    await expect.poll(async () => { const o = await order(); return o && o.indexOf("scene") > o.indexOf(c.vid); }).toBe(true);
+    await page.locator("se-timeline .head.scene button").click(); // hide
+    await expect.poll(async () => (await order())?.includes("scene")).toBe(false);
+  });
+
+  test("audio and video tracks reorder by dragging their heads too", async ({ page }) => {
+    await setup(page);
+    await ed(page, (p, s, a) => a.addTrack("visual")); // Video 2, on top
+    const v1 = await box(headOf(page, "Video 1")), v2 = await box(headOf(page, "Video 2"));
+    await drag(page, v1.x + 30, v1.y + v1.height / 2, 0, v2.y + 3 - (v1.y + v1.height / 2));
+    expect(await ed(page, (p) => p.tracks.filter((t) => t.type === "visual").map((t) => t.name))).toEqual(["Video 1", "Video 2"]);
+  });
+
+  test("the scene's track can be hidden but not deleted", async ({ page }) => {
+    await setup(page);
+    await ed(page, (p, s, a) => { s.select({ kind: "track", id: "scene" }); a.deleteSelection(); });
+    await expect(page.locator("#foyer-toast-stack")).toContainText(/not deleted/);
+    expect(await ed(page, (p) => p.tracks.some((t) => t.type === "scene"))).toBe(true);
+  });
+});
+
 test.describe("context menus", () => {
   const cases = [
     ["a clip", (page, c) => clipEl(page, c.img), ["Split at playhead", "Fade in 1 s", "Fade to black", "Delete clip"]],
@@ -279,6 +309,36 @@ test.describe("context menus", () => {
     await page.locator("se-timeline .head .t input").fill("Titles");
     await page.locator("se-timeline .head .t input").press("Enter");
     expect(await ed(page, (p) => p.tracks[0].name)).toBe("Titles");
+  });
+});
+
+test.describe("layout", () => {
+  test("the library and inspector resize by dragging, hide and show with the top-bar buttons, and are remembered", async ({ page }) => {
+    await openEditor(page);
+    const width = (sel) => page.locator(sel).evaluate((e) => Math.round(e.getBoundingClientRect().width));
+    const lib0 = await width("se-palette"), split = await box(page.locator("spark-editor .vsplit").first());
+    await drag(page, split.x + 2, split.y + 200, 80);
+    expect(await width("se-palette")).toBeCloseTo(lib0 + 80, -1);
+    await page.locator("spark-editor button[aria-label='Toggle the inspector']").click();
+    expect(await width("se-inspector")).toBe(0);
+    expect(await width("se-preview")).toBeGreaterThan(900);
+    await page.reload();
+    await page.waitForFunction(() => window.sparkEditor);
+    expect(await width("se-inspector")).toBe(0);
+    expect(await width("se-palette")).toBeCloseTo(lib0 + 80, -1);
+    await page.locator("spark-editor button[aria-label='Toggle the inspector']").click();
+    expect(await width("se-inspector")).toBeGreaterThan(250);
+  });
+
+  test("the inspector fits without scrolling sideways (3-D transform rows included)", async ({ page }) => {
+    await openEditor(page);
+    await ed(page, (p, s, a) => a.addObject("box"));
+    for (const w of [300, 230]) {
+      await page.evaluate((w) => { const app = document.querySelector("spark-editor"); app.setLayout({ right: w }); }, w);
+      await page.waitForTimeout(100);
+      const over = await page.evaluate(() => { const sc = document.querySelector("spark-editor").shadowRoot.querySelector("se-inspector").shadowRoot.querySelector(".scroll"); return sc.scrollWidth - sc.clientWidth; });
+      expect(over, `inspector at ${w}px`).toBeLessThanOrEqual(0);
+    }
   });
 });
 

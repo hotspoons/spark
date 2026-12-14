@@ -155,6 +155,13 @@
    ]
   },
   {
+   "id": "scene",
+   "name": "3-D scene",
+   "type": "scene",
+   "hidden": false,
+   "clips": []
+  },
+  {
    "id": "t_audio",
    "name": "Audio 1",
    "type": "audio",

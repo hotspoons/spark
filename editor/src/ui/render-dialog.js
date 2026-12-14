@@ -8,7 +8,7 @@ import { renderVideo, renderFrames, capabilities, outputSize, Cancelled } from "
 import { base } from "./styles.js";
 
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
-const RESOLUTIONS = [["stage", "Stage size"], ["half", "Half size"], ["720p", "720p"], ["1080p", "1080p"], ["1440p", "1440p"], ["double", "Double size"]];
+const RESOLUTIONS = [["stage", "Stage size"], ["half", "Half size"], ["720p", "720p"], ["1080p", "1080p"], ["1440p", "1440p"], ["2160p", "4K (2160p)"], ["double", "Double size"]];
 
 class RenderDialog extends LitElement {
   static properties = { _open: { state: true }, _opts: { state: true }, _caps: { state: true }, _job: { state: true } };

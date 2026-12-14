@@ -1,7 +1,7 @@
 // Editor state: the project (with undo/redo and autosave to browser storage) plus UI state that isn't
 // saved (selection, playhead, zoom). Components subscribe and re-render on "change".
 import * as db from "./db.js";
-import { newProject } from "./project.js";
+import { newProject, normalize } from "./project.js";
 
 const LIMIT = 200;
 
@@ -66,7 +66,7 @@ class Store extends EventTarget {
   }
 
   load(project) {
-    this.project = project;
+    this.project = normalize(project);
     this.past = [];
     this.future = [];
     this.selection = null;

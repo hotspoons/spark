@@ -233,7 +233,7 @@ class Palette extends LitElement {
             ${this.shape("Sphere", "globe-alt", { mesh: "sphere" }, () => act.addObject("sphere"))}
             ${this.shape("Plane", "square-3-stack-3d", { mesh: "plane" }, () => act.addObject("plane"))}
           </div>
-          <div class="hint">Shapes and GLB models go into the 3-D scene, which draws beneath the video tracks. Give a shape a texture (an image, GIF or video) in the inspector.</div>
+          <div class="hint">Shapes and GLB models go into the 3-D scene. It draws where its row sits among the tracks, so drag that row above a video to put 3-D objects on top. Give a shape a texture (an image, GIF or video) in the inspector.</div>
         </div>
       </div>`;
   }

@@ -8,8 +8,9 @@
 //   node spark.mjs inline <manifest.json> [--zip] [-o snippet.html]
 //        the whole spark as one attribute: <figure data-spark="data:application/json;base64,…"> (local media
 //        inlined as data: URIs), or with --zip, data:application/zip;base64,… of spark.json + the media files
-//   node spark.mjs link <manifest.json> [--base https://example.com/page]
-//        print a shareable "#spark=" link (assets must be absolute URLs or small data: URIs)
+//   node spark.mjs link <manifest.json> [--zip] [--base https://hotspoons.github.io/spark/view/]
+//        print a shareable link for the Spark viewer: "#spark=" (assets must be URLs or small data: URIs), or
+//        with --zip "#sparkz=": the manifest and its local media, zipped and compressed, inside the link
 //   node spark.mjs compile <project.json | name.spark> [-o manifest.json] [--inline]   editor project -> manifest
 //   node spark.mjs project <project.json> [-o name.spark]
 //        bundle a project and its media files into a .spark file (a zip) that opens in the Spark Editor
@@ -18,7 +19,7 @@
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, resolve, basename, extname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { inflateRawSync } from "node:zlib";
+import { inflateRawSync, deflateRawSync } from "node:zlib";
 import { validate } from "./lib/validate.mjs";
 import { readZip, writeZip, isZip } from "./lib/zip.mjs";
 
@@ -124,11 +125,25 @@ ${fallback.join("\n")}
 } else if (cmd === "link") {
   const m = readJson(file);
   if (!report(m, basename(file))) die("fix the errors first");
-  const local = Object.values(m.assets || {}).map((s) => (typeof s === "string" ? s : s.src)).filter((s) => isLocal(s) || s?.startsWith("#"));
-  if (local.length) die(`a link can't carry local files or "#id" fallbacks: ${local.join(", ")}. Use absolute URLs (or tiny data: URIs).`);
-  const hash = Buffer.from(JSON.stringify(m)).toString("base64url");
-  const url = `${opt("--base", "https://hotspoons.github.io/spark/").replace(/#.*$/, "")}#spark=${hash}`;
-  if (url.length > 8000) console.error(`warning: the link is ${url.length} characters; some apps truncate long URLs`);
+  const base = opt("--base", "https://hotspoons.github.io/spark/view/").replace(/#.*$/, "");
+  let url;
+  if (flag("--zip")) {
+    const files = [];
+    for (const spec of Object.values(m.assets || {})) {
+      const src = typeof spec === "string" ? spec : spec.src;
+      if (!isLocal(src)) continue;
+      if (!existsSync(resolve(dir, src))) die(`missing media file: ${resolve(dir, src)}`);
+      files.push({ name: src.replace(/^\.\//, ""), data: new Uint8Array(readFileSync(resolve(dir, src))) });
+    }
+    const zip = writeZip([{ name: "spark.json", data: new TextEncoder().encode(JSON.stringify(m)) }, ...files]);
+    url = `${base}#sparkz=${deflateRawSync(zip, { level: 9 }).toString("base64url")}`;
+  } else {
+    const local = Object.values(m.assets || {}).map((s) => (typeof s === "string" ? s : s.src)).filter((s) => isLocal(s) || s?.startsWith("#"));
+    if (local.length) die(`a link can't carry local files or "#id" fallbacks: ${local.join(", ")}. Use absolute URLs, or --zip to pack the files into the link.`);
+    url = `${base}#spark=${Buffer.from(JSON.stringify(m)).toString("base64url")}`;
+  }
+  if (url.length > 1_900_000) die(`the link would be ${url.length} characters: too long for browsers. Host a bundle instead (inline --zip, or the editor's Export → Spark bundle).`);
+  if (url.length > 8000) console.error(`warning: the link is ${url.length} characters; chat apps and email may cut long links off`);
   console.log(url);
 } else if (cmd === "compile" || cmd === "project") {
   // A project is project.json (media "file" paths relative to it) or a .spark bundle (a zip with

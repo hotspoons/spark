@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spark viewer</title>
+<meta name="spark-controls" content="fullscreen volume">
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #0b0912; color: #e6e2ee; font: 14px/1.5 system-ui, sans-serif; }
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid #262033; }
+  header b { color: #ffb347; font-size: 18px; }
+  header .t { font-weight: 600; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  header a, .link { color: #a78bfa; text-decoration: none; font-size: 13px; }
+  main { display: grid; place-items: center; min-height: calc(100% - 52px); padding: 16px; box-sizing: border-box; }
+  #stage { width: min(96vw, 1280px); }
+  #stage .spark-player { margin: 0 auto; }
+  .open { width: min(560px, 92vw); text-align: center; }
+  .open h1 { font-size: 22px; margin: 0 0 6px; }
+  .open p { color: #9a93ab; margin: 0 0 18px; }
+  .drop { border: 2px dashed #3b3350; border-radius: 14px; padding: 34px 20px; cursor: pointer; transition: border-color .15s, background .15s; }
+  .drop.over, .drop:hover { border-color: #8b5cf6; background: rgba(139, 92, 246, .08); }
+  .row { display: flex; gap: 8px; margin-top: 16px; }
+  .row input { flex: 1; min-width: 0; padding: 9px 11px; border-radius: 8px; border: 1px solid #3b3350; background: #120f1b; color: inherit; font: inherit; }
+  .row button { padding: 0 16px; border-radius: 8px; border: 1px solid #8b5cf6; background: #6d4ee0; color: #fff; font: 600 13px system-ui; cursor: pointer; }
+  .err { margin-top: 14px; padding: 10px 12px; border-radius: 8px; background: rgba(239, 68, 68, .12); border: 1px solid rgba(239, 68, 68, .5); color: #fca5a5; text-align: left; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header><b>✦</b><span class="t" id="title">Spark viewer</span><a href="../editor/">Make your own in the Spark Editor</a></header>
+<main>
+  <div id="stage" hidden></div>
+  <div class="open" id="open" hidden>
+    <h1>Open a spark</h1>
+    <p>Drop a spark here (a <code>.spark.json</code>, or a <code>.zip</code> of one with its media), or paste a link or a URL.</p>
+    <div class="drop" id="drop">Drop a file, or click to choose one<input type="file" id="file" accept=".json,.zip" hidden></div>
+    <form class="row" id="form"><input id="url" placeholder="https://…/show.spark.json, …/show.zip, or a #spark link" autocomplete="off"><button>Open</button></form>
+    <div class="err" id="err" hidden></div>
+  </div>
+</main>
+<!--SPARK-JS-->
+<script>
+  // Spark viewer: ?url=<manifest .json or .zip> (or ?src=), a #spark= / #sparkz= link, or a file from the user.
+  const $ = (id) => document.getElementById(id);
+  const fail = (msg) => { $("open").hidden = false; $("stage").hidden = true; $("err").hidden = false; $("err").textContent = msg; };
+  async function show(attr) {
+    $("err").hidden = true;
+    const stage = $("stage");
+    stage.textContent = "";
+    const fig = document.createElement("figure");
+    fig.style.margin = "0";
+    fig.setAttribute("data-spark", attr);
+    stage.append(fig);
+    const player = await Spark.mount(fig);
+    if (!player) throw new Error("not a spark, or it couldn't be loaded");
+    $("open").hidden = true;
+    stage.hidden = false;
+    $("title").textContent = player.m.title || "Untitled spark";
+    document.title = (player.m.title || "Spark") + " · Spark viewer";
+    // fit the window: as wide as allowed by the height left under the header
+    const [w, h] = player.m.size || [960, 540];
+    stage.style.width = `min(96vw, ${Math.round(((innerHeight - 90) * w) / h)}px, ${Math.max(w, 1280)}px)`;
+    return player;
+  }
+  async function fromLink(href) {
+    const m = await Spark.decodeLink(href);
+    return show(Spark.toDataUri(m));
+  }
+  async function open(text) {
+    text = text.trim();
+    try {
+      if (/#sparkz?=/.test(text)) return await fromLink(text);
+      const u = new URL(text, location.href);
+      if (u.searchParams.get("url") || u.searchParams.get("src")) return await show(u.searchParams.get("url") || u.searchParams.get("src"));
+      return await show(u.href);
+    } catch (e) {
+      fail(`Couldn't open that spark: ${e.message}. If it's on another site, that site must allow cross-origin requests (CORS).`);
+    }
+  }
+  async function openFile(file) {
+    const reader = new FileReader();
+    reader.onload = () => show(reader.result).catch((e) => fail(`Couldn't open ${file.name}: ${e.message}`));
+    reader.readAsDataURL(file.name.endsWith(".zip") ? new Blob([file], { type: "application/zip" }) : new Blob([file], { type: "application/json" }));
+  }
+  $("drop").onclick = () => $("file").click();
+  $("file").onchange = (e) => e.target.files[0] && openFile(e.target.files[0]);
+  $("form").onsubmit = (e) => (e.preventDefault(), open($("url").value));
+  for (const t of ["dragover", "dragenter"]) addEventListener(t, (e) => (e.preventDefault(), $("drop").classList.add("over")));
+  addEventListener("dragleave", (e) => !e.relatedTarget && $("drop").classList.remove("over"));
+  addEventListener("drop", (e) => { e.preventDefault(); $("drop").classList.remove("over"); const f = e.dataTransfer.files[0]; if (f) openFile(f); });
+  addEventListener("hashchange", () => /#sparkz?=/.test(location.hash) && fromLink(location.href).catch((e) => fail(e.message)));
+
+  const params = new URLSearchParams(location.search), url = params.get("url") || params.get("src");
+  if (/#sparkz?=/.test(location.hash)) fromLink(location.href).catch((e) => fail(`Couldn't read this link: ${e.message}`));
+  else if (url) show(url).catch((e) => fail(`Couldn't load ${url}: ${e.message}. If it's on another site, that site must allow cross-origin requests (CORS).`));
+  else $("open").hidden = false;
+</script>
+</body>
+</html>

@@ -6,11 +6,11 @@
 //   <figure data-spark="data:application/json;base64,…"> </figure>         (or data:application/zip;base64,…)
 //   <a href="https://example.com/page#spark=BASE64URL_MANIFEST">a link anyone can paste</a>
 import { Player } from "./player.js";
-import { loadSpark, toDataUri } from "./bundle.js";
+import { loadSpark, toDataUri, decodeLink } from "./bundle.js";
 
 export const VERSION = "0.6.0";
 const MIME = "application/spark+json";
-const SELECTOR = '[data-spark], a[href*="#spark="]';
+const SELECTOR = '[data-spark], a[href*="#spark="], a[href*="#sparkz="]';
 
 // Manifests travel in URLs as base64url-encoded UTF-8 JSON.
 export function encode(manifest) {
@@ -25,10 +25,7 @@ export function decode(str) {
 }
 
 async function manifestFor(el) {
-  if (el.tagName === "A") {
-    const href = el.getAttribute("href");
-    return [decode(href.slice(href.indexOf("#spark=") + 7)), el.href];
-  }
+  if (el.tagName === "A") return [await decodeLink(el.getAttribute("href")), el.href];
   const inline = el.querySelector(`script[type="${MIME}"]`);
   if (inline) return [JSON.parse(inline.textContent)];
   const src = el.getAttribute("data-spark");
@@ -74,6 +71,6 @@ function start() {
 }
 
 if (typeof window !== "undefined") {
-  window.Spark = { mount, scan, encode, decode, toDataUri, Player, VERSION };
+  window.Spark = { mount, scan, encode, decode, decodeLink, toDataUri, Player, VERSION };
   if (!window.SPARK_MANUAL) document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", start) : start();
 }

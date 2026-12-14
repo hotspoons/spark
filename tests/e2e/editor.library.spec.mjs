@@ -2,14 +2,14 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { watchErrors } from "./helpers.mjs";
-import { openEditor, ed, samples, menuItems, menuPick, dragFromLibrary, GEN } from "./editor-helpers.mjs";
+import { openEditor, ed, samples, menuItems, menuPick, dragFromLibrary, laneOf, GEN } from "./editor-helpers.mjs";
 
 test.describe("editor: boot, theme and storage", () => {
   test("opens with an empty project, dark theme and browser storage, without errors", async ({ page }) => {
     const w = watchErrors(page);
     await openEditor(page);
     expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe("dark");
-    expect(await ed(page, (p) => [p.tracks.length, p.media.length, p.title])).toEqual([2, 0, "Untitled spark"]);
+    expect(await ed(page, (p) => [p.tracks.map((t) => t.type), p.media.length, p.title])).toEqual([["visual", "scene", "audio"], 0, "Untitled spark"]);
     await expect(page.locator("spark-editor").locator(".chip")).toHaveText(/Saved in this browser/);
     w.check();
   });
@@ -133,11 +133,11 @@ test.describe("editor: library", () => {
   test("dragging from the library onto a track adds a clip there; onto the wrong kind of track, it warns", async ({ page }) => {
     await openEditor(page);
     await samples(page);
-    const lanes = page.locator("se-timeline .lane");
-    await dragFromLibrary(page, page.locator("se-palette .item").nth(2), lanes.nth(0), { x: 160, y: 25 }); // the video, onto Video 1 at ~2 s
+    await dragFromLibrary(page, page.locator("se-palette .item").nth(2), laneOf(page, "Video 1"), { x: 160, y: 25 }); // the video, onto Video 1 at ~2 s
     await expect.poll(() => ed(page, (p) => p.tracks[0].clips.length)).toBe(1);
     expect(await ed(page, (p) => +p.tracks[0].clips[0].start.toFixed(1))).toBeGreaterThan(1);
-    await dragFromLibrary(page, page.locator("se-palette .item").nth(2), lanes.nth(1)); // video onto the audio track
+    expect(await ed(page, (p) => p.tracks[0].name)).toBe("Video 1");
+    await dragFromLibrary(page, page.locator("se-palette .item").nth(2), laneOf(page, "Audio 1")); // video onto the audio track
     await expect(page.locator("#foyer-toast-stack")).toContainText(/go on visual tracks/);
     await dragFromLibrary(page, page.locator("se-palette .item").nth(3), page.locator("se-timeline .addrow .lane"), { x: 40, y: 15 }); // audio onto "new track"
     await expect.poll(() => ed(page, (p) => p.tracks.filter((t) => t.type === "audio").map((t) => t.clips.length))).toEqual([0, 1]);

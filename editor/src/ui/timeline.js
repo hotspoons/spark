@@ -17,7 +17,7 @@ const NICE = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300];
 const label = (t, step) => (t >= 60 ? `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, "0")}` : `${step < 1 ? t.toFixed(1) : Math.round(t)}s`);
 
 class Timeline extends DragMixin(LitElement) {
-  static properties = { zoom: { state: true }, snap: { state: true }, _drop: { state: true }, _rename: { state: true }, _rubber: { state: true }, _readout: { state: true } };
+  static properties = { zoom: { state: true }, snap: { state: true }, _drop: { state: true }, _rename: { state: true }, _rubber: { state: true }, _readout: { state: true }, _reorder: { state: true } };
   static styles = timelineStyles;
 
   constructor() {
@@ -55,12 +55,16 @@ class Timeline extends DragMixin(LitElement) {
   }
 
   // ---------- geometry
+  // Rows in track order. The scene track is a group row followed by its objects and the camera, so where
+  // it sits in the list is where the 3-D scene draws.
   rows() {
-    const p = store.project, rows = p.tracks.map((t) => ({ kind: "track", id: t.id, track: t, h: H[t.type] }));
-    if (p.scene.objects.length) {
-      rows.push({ kind: "group", id: "g", h: H.group });
+    const p = store.project, rows = [];
+    for (const t of p.tracks) {
+      if (t.type !== "scene") { rows.push({ kind: "track", id: t.id, track: t, h: H[t.type] }); continue; }
+      rows.push({ kind: "group", id: t.id, track: t, h: p.scene.objects.length ? H.group : H.object });
+      if (t.hidden) continue;
       for (const o of p.scene.objects) rows.push({ kind: "object", id: o.id, obj: o, h: H.object });
-      rows.push({ kind: "camera", id: "camera", h: H.camera });
+      if (p.scene.objects.length) rows.push({ kind: "camera", id: "camera", h: H.camera });
     }
     rows.push({ kind: "add", id: "add", h: H.add });
     let y = 0;
@@ -224,6 +228,16 @@ class Timeline extends DragMixin(LitElement) {
     store.select({ kind: "track", id: t.id });
     const i = store.project.tracks.indexOf(t), toggle = (k) => store.update((p) => (p.tracks.find((x) => x.id === t.id)[k] = !t[k]));
     const move = (d) => store.update((p) => { const a = p.tracks, j = i + d; if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; });
+    if (t.type === "scene")
+      return showContextMenu(e, [
+        { heading: "3-D scene" },
+        { label: t.hidden ? "Show the scene" : "Hide the scene", icon: t.hidden ? "eye" : "eye-slash", action: () => toggle("hidden") },
+        { label: "Move up (draws above)", icon: "arrow-up", disabled: i === 0, action: () => move(-1) },
+        { label: "Move down", icon: "arrow-down", disabled: i === store.project.tracks.length - 1, action: () => move(1) },
+        { label: "Draw on top of everything", icon: "arrow-up", disabled: i === 0, action: () => store.update((p) => p.tracks.unshift(...p.tracks.splice(i, 1))) },
+        { separator: true },
+        { label: "Add a box", icon: "cube", action: () => act.addObject("box") },
+      ]);
     showContextMenu(e, [
       { heading: `${t.type === "audio" ? "Audio" : "Video"} track: ${t.name}` },
       { label: "Rename", icon: "pencil-square", action: () => (this._rename = t.id) },
@@ -321,6 +335,20 @@ class Timeline extends DragMixin(LitElement) {
     </div>`;
   }
 
+  // The scene track's row: drag it to reorder (it draws in track order), hide it, right-click for more.
+  sceneHead(r, width) {
+    const t = r.track, sel = store.selection?.kind === "track" && store.selection.id === t.id, empty = !store.project.scene.objects.length;
+    return html`<div class="head scene ${sel ? "sel" : ""}" title="Drag to change what the 3-D scene draws over"
+        @pointerdown=${(e) => this.startTrackDrag(e, t)} @click=${() => store.select({ kind: "track", id: t.id })} @contextmenu=${(e) => this.trackMenu(e, t)}>
+        <span class="grip">⠿</span><div class="group">${icon("cube", 13)} 3-D scene</div><span style="flex:1"></span>
+        <button class="hb ${t.hidden ? "on" : ""}" title=${t.hidden ? "Show the scene" : "Hide the scene"} @pointerdown=${(e) => e.stopPropagation()}
+          @click=${(e) => (e.stopPropagation(), store.update((p) => (p.tracks.find((x) => x.id === t.id).hidden = !t.hidden)))}>${icon(t.hidden ? "eye-slash" : "eye", 13)}</button>
+      </div>
+      <div class="lane" style="left:${HEAD}px;width:${width}px" @contextmenu=${(e) => this.trackMenu(e, t)}>
+        ${empty ? html`<span class="scene-hint">Add shapes or GLB models from the library. Drag this row up or down to draw the scene over or under other tracks.</span>` : ""}
+      </div>`;
+  }
+
   trackLevel(id, v, commit) {
     this._lvlFrom ||= store.snapshot();
     store.update((p) => (p.tracks.find((x) => x.id === id).volume = v), { transient: true });
@@ -330,7 +358,7 @@ class Timeline extends DragMixin(LitElement) {
   head(r) {
     const t = r.track, sel = store.selection?.kind === "track" && store.selection.id === t.id;
     const toggle = (k) => store.update((p) => (p.tracks.find((x) => x.id === t.id)[k] = !t[k]));
-    return html`<div class="head ${sel ? "sel" : ""}" @click=${() => store.select({ kind: "track", id: t.id })}
+    return html`<div class="head ${sel ? "sel" : ""}" @click=${() => store.select({ kind: "track", id: t.id })} @pointerdown=${(e) => this.startTrackDrag(e, t)}
         @dblclick=${() => (this._rename = t.id)} @contextmenu=${(e) => this.trackMenu(e, t)}>
       ${icon(t.type === "audio" ? "musical-note" : "computer-desktop", 14)}
       <div class="t">
@@ -419,7 +447,7 @@ class Timeline extends DragMixin(LitElement) {
                 ${r.track.clips.map((c) => this.clip(c, r.track, linked.get(c.id) || {}))}
                 ${d && d.row === r.id && d.ok && d.dur ? html`<div class="ghost" style="left:${this.x(d.t)}px;width:${this.x(d.dur)}px"></div>` : ""}
               </div>`
-            : r.kind === "group" ? html`<div class="head" style="cursor:default"><div class="group">${icon("cube", 13)} 3-D scene</div></div>`
+            : r.kind === "group" ? this.sceneHead(r, width)
             : r.kind === "add" ? html`<div class="head" style="cursor:default"><span class="muted" style="font-size:11px">Drop here for a new track</span></div>
                 <div class="lane ${d && d.row === "add" ? "drop" : ""}" style="left:${HEAD}px;width:${width}px"></div>`
             : this.keyRow(r, width)}
@@ -431,6 +459,7 @@ class Timeline extends DragMixin(LitElement) {
           ${lnk.map((k) => html`<div class="badge ${s?.kind === "link" && s.id === k.l.id ? "sel" : ""}" style="left:${HEAD + k.mx}px;top:${RULER + k.my}px"
               @pointerdown=${(e) => (e.stopPropagation(), store.select({ kind: "link", id: k.l.id }))} @contextmenu=${(e) => this.linkMenu(e, k.l)}>${k.l.type} ${k.l.type !== "cut" ? `${k.l.dur}s` : ""}</div>`)}
           <div class="playhead" style="left:${HEAD + this.x(store.time)}px"></div>
+          ${this._reorder ? html`<div class="reorder-line" style="top:${RULER + this._reorder.y}px"></div>` : ""}
           ${!p.tracks.some((t) => t.clips.length) && !p.scene.objects.length ? html`<div class="empty-hint">Drag media, text or shapes from the library onto a track. Ctrl/⌘ + wheel zooms.</div>` : ""}
         </div>
       </div>`;

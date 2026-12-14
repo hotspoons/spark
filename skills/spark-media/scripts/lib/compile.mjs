@@ -65,8 +65,9 @@ function compile(p, src) {
   const media = new Map(p.media.map((x) => [x.id, x]));
   const clips = /* @__PURE__ */ new Map(), trackOf = /* @__PURE__ */ new Map();
   for (const t of p.tracks) for (const c of t.clips) clips.set(c.id, c), trackOf.set(c.id, t);
-  const sc = p.scene;
-  if (sc.objects.length) {
+  const sc = p.scene, sceneTrack = p.tracks.find((t) => t.type === "scene");
+  let sceneLayer = null;
+  if (sc.objects.length && !sceneTrack?.hidden) {
     const nodes = [];
     for (const o of sc.objects) {
       const id = "scene." + o.id, start = objStart(o), dur = objDur(o, p);
@@ -95,7 +96,7 @@ function compile(p, src) {
       } else fadeProp(push, id, "alpha", o, start, dur);
     }
     const cam = sc.camera;
-    m.layers.push({ id: "scene", scene: { camera: { position: cam.position, target: cam.target, fov: cam.fov }, light: sc.light, background: sc.background || void 0, nodes } });
+    sceneLayer = { id: "scene", scene: { camera: { position: cam.position, target: cam.target, fov: cam.fov }, light: sc.light, background: sc.background || void 0, nodes } };
     keyTweens(push, "scene.camera", cam.keys, 0, CAMERA_KEYS);
   }
   const until = /* @__PURE__ */ new Map();
@@ -104,9 +105,14 @@ function compile(p, src) {
     const a = clips.get(l.from), b = clips.get(l.to);
     if (l.type !== "cut") until.set(a.id, Math.max(until.get(a.id) ?? end(a), b.start + l.dur));
   }
-  const visual = p.tracks.filter((t) => t.type === "visual" && !t.hidden).reverse();
+  const visual = p.tracks.filter((t) => (t.type === "visual" || t.type === "scene") && !t.hidden).reverse();
   const audio = p.tracks.filter((t) => t.type === "audio");
+  if (sceneLayer && !visual.some((t) => t.type === "scene")) visual.unshift({ type: "scene", clips: [] });
   for (const t of [...visual, ...audio]) {
+    if (t.type === "scene") {
+      if (sceneLayer) m.layers.push(sceneLayer);
+      continue;
+    }
     for (const c of [...t.clips].sort((a, b) => a.start - b.start)) {
       const md = c.kind === "media" ? media.get(c.media) : null;
       if (c.kind === "media" && (!md || !src(c.media))) continue;
@@ -128,7 +134,7 @@ function compile(p, src) {
         m.assets[id] = { src: src(c.media), type: md.type === "gif" ? "image" : md.type, animated: md.type === "gif" || void 0, loop: c.loop || void 0, ...video ? sound : {} };
         Object.assign(L, { asset: id, fit: c.fit || "cover" }, video ? { volume: c.volume ?? 1 } : {});
       }
-      const world = c.space === "world" && sc.objects.length ? { space: "world", ...c.depth ? { depth: c.depth } : {} } : {};
+      const world = c.space === "world" && sceneLayer ? { space: "world", ...c.depth ? { depth: c.depth } : {} } : {};
       Object.assign(L, world);
       m.layers.push(L);
       push({ at: r3(c.start), do: "show", target: id });

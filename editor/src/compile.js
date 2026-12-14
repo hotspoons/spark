@@ -1,7 +1,7 @@
 // Turns an editor project into a Spark manifest. `src(mediaId)` gives each media item's URL: object URLs
 // for the live preview, data URIs for export.
 //
-//   tracks   -> layers (bottom track first, so the top track draws on top); the 3-D scene goes beneath
+//   tracks   -> layers (bottom track first, so the top track draws on top); the 3-D scene where its track is
 //   clips    -> show/hide at their start/end, play/stop (from the trimmed in-point), keyframe tweens
 //   fades    -> tweens of the layer's `fade` (sound) and `alpha` (picture) multipliers, or a colour
 //               overlay layer for fades to a colour; objects tween their node `alpha` or `color`
@@ -71,9 +71,10 @@ export function compile(p, src) {
   const clips = new Map(), trackOf = new Map();
   for (const t of p.tracks) for (const c of t.clips) (clips.set(c.id, c), trackOf.set(c.id, t));
 
-  // ---- 3-D scene (beneath the tracks)
-  const sc = p.scene;
-  if (sc.objects.length) {
+  // ---- 3-D scene: built here, placed among the layers where its track sits (a hidden scene track hides it)
+  const sc = p.scene, sceneTrack = p.tracks.find((t) => t.type === "scene");
+  let sceneLayer = null;
+  if (sc.objects.length && !sceneTrack?.hidden) {
     const nodes = [];
     for (const o of sc.objects) {
       const id = "scene." + o.id, start = objStart(o), dur = objDur(o, p);
@@ -103,7 +104,7 @@ export function compile(p, src) {
       } else fadeProp(push, id, "alpha", o, start, dur);
     }
     const cam = sc.camera;
-    m.layers.push({ id: "scene", scene: { camera: { position: cam.position, target: cam.target, fov: cam.fov }, light: sc.light, background: sc.background || undefined, nodes } });
+    sceneLayer = { id: "scene", scene: { camera: { position: cam.position, target: cam.target, fov: cam.fov }, light: sc.light, background: sc.background || undefined, nodes } };
     keyTweens(push, "scene.camera", cam.keys, 0, CAMERA_KEYS);
   }
 
@@ -116,9 +117,15 @@ export function compile(p, src) {
   }
 
   // ---- clips
-  const visual = p.tracks.filter((t) => t.type === "visual" && !t.hidden).reverse();
+  // Drawing order: the track list bottom-up (the scene track included); audio tracks after.
+  const visual = p.tracks.filter((t) => (t.type === "visual" || t.type === "scene") && !t.hidden).reverse();
   const audio = p.tracks.filter((t) => t.type === "audio");
+  if (sceneLayer && !visual.some((t) => t.type === "scene")) visual.unshift({ type: "scene", clips: [] }); // (no scene track: beneath)
   for (const t of [...visual, ...audio]) {
+    if (t.type === "scene") {
+      if (sceneLayer) m.layers.push(sceneLayer);
+      continue;
+    }
     for (const c of [...t.clips].sort((a, b) => a.start - b.start)) {
       const md = c.kind === "media" ? media.get(c.media) : null;
       if (c.kind === "media" && (!md || !src(c.media))) continue;
@@ -141,7 +148,7 @@ export function compile(p, src) {
         m.assets[id] = { src: src(c.media), type: md.type === "gif" ? "image" : md.type, animated: md.type === "gif" || undefined, loop: c.loop || undefined, ...(video ? sound : {}) };
         Object.assign(L, { asset: id, fit: c.fit || "cover" }, video ? { volume: c.volume ?? 1 } : {});
       }
-      const world = c.space === "world" && sc.objects.length ? { space: "world", ...(c.depth ? { depth: c.depth } : {}) } : {};
+      const world = c.space === "world" && sceneLayer ? { space: "world", ...(c.depth ? { depth: c.depth } : {}) } : {};
       Object.assign(L, world);
       m.layers.push(L);
       push({ at: r3(c.start), do: "show", target: id });

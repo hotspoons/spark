@@ -7,7 +7,7 @@ These widgets come from [Foyer Studio](https://github.com/hotspoons/foyer-studio
 | file | source | changes |
 | --- | --- | --- |
 | `icons.js` | `web/ui-core/icons.js` | none (Heroicons path data, MIT) |
-| `number-scrub.js` | `web/ui-core/widgets/number-scrub.js` | none |
+| `number-scrub.js` | `web/ui-core/widgets/number-scrub.js` | the field fills its element (`flex: 1`); its minimum width and padding come from `--foyer-number-min-width` / `--foyer-number-padding` (defaults unchanged) so narrow inspector rows fit |
 | `context-menu.js` | `web/ui-core/widgets/context-menu.js` | import path for `icons.js` |
 | `toast.js` | `web/ui-core/widgets/toast.js` | none |
 | `shared-styles.js` | `web/ui-core/shared-styles.js` | none |

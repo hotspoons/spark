@@ -1,5 +1,7 @@
 // Geometry: built-in primitives and a small GLB reader. Every mesh comes out as a list of parts,
-// each { data: Float32Array of interleaved [x y z  nx ny nz  u v] vertices (plain triangles), color }.
+// each { data: Float32Array of interleaved [x y z  nx ny nz  u v] vertices (plain triangles), color,
+// texture? }, where texture = { key, mime, bytes } is the material's base-colour image (embedded in the GLB,
+// or a data: URI), decoded and uploaded by the scene.
 import { ident, mul, tqs, xformPoint, xformDir, flatNormal } from "./math.js";
 
 const FACES = [ // normal, u axis, v axis (u x v = normal, so faces wind counter-clockwise)
@@ -48,13 +50,35 @@ export function parseGLB(buf, { normalize = true } = {}) {
   const read = (i) => {
     const a = json.accessors[i], bv = json.bufferViews[a.bufferView], n = SIZE[a.type];
     const [get, size] = COMP[a.componentType];
+    // normalized integer data (often texture coordinates) maps to 0..1
+    const scale = a.normalized ? { 5121: 1 / 255, 5123: 1 / 65535, 5125: 1 / 4294967295 }[a.componentType] || 1 : 1;
     const stride = bv.byteStride || n * size, base = (bv.byteOffset || 0) + (a.byteOffset || 0), out = [];
     for (let k = 0; k < a.count; k++) {
       const e = [];
-      for (let c = 0; c < n; c++) e.push(bin[get](base + k * stride + c * size, true));
+      for (let c = 0; c < n; c++) e.push(bin[get](base + k * stride + c * size, true) * scale);
       out.push(n === 1 ? e[0] : e);
     }
     return out;
+  };
+  // A material's base-colour texture: the image's bytes (from a buffer view, or a data: URI).
+  const textures = new Map();
+  const textureOf = (mat) => {
+    const ref = mat?.pbrMetallicRoughness?.baseColorTexture;
+    if (!ref || !json.textures?.[ref.index]) return null;
+    const tex = json.textures[ref.index], src = tex.source ?? tex.extensions?.EXT_texture_webp?.source ?? tex.extensions?.KHR_texture_basisu?.source;
+    const img = json.images?.[src];
+    if (!img || textures.has(src)) return textures.get(src) ?? null;
+    let t = null;
+    if (img.bufferView != null) {
+      const bv = json.bufferViews[img.bufferView];
+      t = { key: "img" + src, mime: img.mimeType || "image/png", bytes: new Uint8Array(bin.buffer, bin.byteOffset + (bv.byteOffset || 0), bv.byteLength).slice() };
+    } else if (img.uri?.startsWith("data:")) {
+      const [head, b64] = img.uri.split(","), raw = atob(b64), bytes = new Uint8Array(raw.length);
+      for (let k = 0; k < raw.length; k++) bytes[k] = raw.charCodeAt(k);
+      t = { key: "img" + src, mime: head.slice(5).split(";")[0], bytes };
+    }
+    textures.set(src, t);
+    return t;
   };
   const parts = [];
   const visit = (ni, parent) => {
@@ -63,7 +87,9 @@ export function parseGLB(buf, { normalize = true } = {}) {
     for (const pr of node.mesh != null ? json.meshes[node.mesh].primitives : []) {
       if ((pr.mode ?? 4) !== 4 || pr.attributes.POSITION == null) continue;
       const P = read(pr.attributes.POSITION), N = pr.attributes.NORMAL != null ? read(pr.attributes.NORMAL) : null;
-      const U = pr.attributes.TEXCOORD_0 != null && json.accessors[pr.attributes.TEXCOORD_0].componentType === 5126 ? read(pr.attributes.TEXCOORD_0) : null;
+      const mat = pr.material != null ? json.materials[pr.material] : null, texture = textureOf(mat);
+      const uvSet = mat?.pbrMetallicRoughness?.baseColorTexture?.texCoord || 0, uvAttr = pr.attributes["TEXCOORD_" + uvSet] ?? pr.attributes.TEXCOORD_0;
+      const U = uvAttr != null ? read(uvAttr) : null;
       const idx = pr.indices != null ? read(pr.indices) : P.map((_, i) => i);
       const v = [];
       for (let t = 0; t + 2 < idx.length; t += 3) {
@@ -71,8 +97,9 @@ export function parseGLB(buf, { normalize = true } = {}) {
         const fn = N ? null : flatNormal(...pts);
         tri.forEach((i, k) => v.push(...pts[k], ...(N ? xformDir(world, N[i]) : fn), ...(U ? [U[i][0], 1 - U[i][1]] : [0, 0])));
       }
-      const mat = pr.material != null ? json.materials[pr.material] : null;
-      parts.push({ data: new Float32Array(v), color: mat?.pbrMetallicRoughness?.baseColorFactor || [1, 1, 1, 1] });
+      const part = { data: new Float32Array(v), color: mat?.pbrMetallicRoughness?.baseColorFactor || [1, 1, 1, 1] };
+      if (texture && U) part.texture = texture;
+      parts.push(part);
     }
     (node.children || []).forEach((c) => visit(c, world));
   };

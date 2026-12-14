@@ -107,6 +107,10 @@ export const timelineStyles = [
     .span.cam { background: color-mix(in oklab, var(--color-info) 18%, transparent); border-color: color-mix(in oklab, var(--color-info) 45%, transparent); }
     .span.sel { border-color: var(--color-accent-3); }
     .group { display: flex; align-items: center; gap: 6px; height: 100%; padding-left: 10px; font-size: 10px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--clip-scene); }
+    .head .grip { color: var(--color-text-muted); cursor: grab; font-size: 13px; margin-right: -2px; }
+    .head.scene { cursor: grab; }
+    .scene-hint { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); font-size: 11px; color: var(--color-text-muted); white-space: nowrap; }
+    .reorder-line { position: absolute; left: 0; right: 0; height: 3px; margin-top: -1.5px; background: var(--color-accent-3); box-shadow: 0 0 6px var(--color-accent-3); z-index: 25; pointer-events: none; }
     .addrow .lane { display: flex; align-items: center; padding-left: 12px; color: var(--color-text-muted); font-size: 11px; }
 
     svg.links { position: absolute; left: ${HEAD}px; top: ${RULER}px; overflow: visible; pointer-events: none; z-index: 7; }

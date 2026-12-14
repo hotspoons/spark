@@ -19,6 +19,9 @@ export async function samples(page) {
   return ed(page, (p) => Object.fromEntries(p.media.map((m) => [m.name.split(".")[0], m.id])));
 }
 export const timeline = (page) => page.locator("se-timeline");
+// A track's lane (or head) by the track's name.
+export const laneOf = (page, name) => page.locator("se-timeline .row").filter({ has: page.locator(".head .name", { hasText: new RegExp(`^${name}$`) }) }).locator(".lane");
+export const headOf = (page, name) => page.locator("se-timeline .row").filter({ has: page.locator(".head .name", { hasText: new RegExp(`^${name}$`) }) }).locator(".head");
 export const zoom = (page) => page.evaluate(() => document.querySelector("spark-editor").shadowRoot.querySelector("se-timeline").zoom);
 export const clipEl = (page, id) => page.locator(`se-timeline .clip[data-clip="${id}"]`);
 export const preview = (page) => page.evaluateHandle(() => document.querySelector("spark-editor").shadowRoot.querySelector("se-preview").player);

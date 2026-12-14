@@ -181,6 +181,32 @@ export const DragMixin = (Base) => class extends Base {
     });
   }
 
+  // Drag a track's head up or down to reorder the tracks (the top one draws on top); the scene track too.
+  startTrackDrag(e, t) {
+    if (e.button !== 0 || e.target.closest("button, input")) return;
+    const y0 = e.clientY, rows = this.rows();
+    let target = null;
+    follow((ev) => {
+      if (!this._reorder && Math.abs(ev.clientY - y0) < 5) return;
+      const r = this.rowAt(ev.clientY) || rows.at(-1), y = this.contentPoint(ev)[1];
+      // Snap to the boundary above or below the track (or scene group) under the pointer.
+      const owner = r.kind === "object" || r.kind === "camera" ? rows.find((x) => x.kind === "group") : r;
+      const ownerRows = owner.kind === "group" ? rows.filter((x) => x === owner || x.kind === "object" || x.kind === "camera") : [owner];
+      const top = ownerRows[0].y, bottom = ownerRows.at(-1).y + ownerRows.at(-1).h, below = y > (top + bottom) / 2;
+      if (owner.kind === "add") (target = store.project.tracks.length), (this._reorder = { y: owner.y });
+      else (target = store.project.tracks.indexOf(owner.track) + (below ? 1 : 0)), (this._reorder = { y: below ? bottom : top });
+    }, () => {
+      if (!this._reorder) return;
+      this._reorder = null;
+      const from = store.project.tracks.indexOf(t);
+      if (target == null || target === from || target === from + 1) return;
+      store.update((p) => {
+        const [moved] = p.tracks.splice(from, 1);
+        p.tracks.splice(target > from ? target - 1 : target, 0, moved);
+      });
+    });
+  }
+
   contentPoint(ev) {
     const sc = this.scroller, r = sc.getBoundingClientRect();
     return [ev.clientX - r.left + sc.scrollLeft - HEAD, ev.clientY - r.top + sc.scrollTop - RULER];

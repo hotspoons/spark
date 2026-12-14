@@ -28,4 +28,6 @@ $FF $Q -ss 1 -t 1 -i clip.mp4 -vf "fps=8,scale=64:-1:flags=lanczos,split[a][b];[
 
 # 3-D model: a faceted crystal (GLB).
 node src/make-glb.mjs crystal.glb
-ls -la poster.png clip.mp4 loop.gif jingle.mp3 crystal.glb tiny.png tiny.gif
+# A textured cube (embedded base-colour texture) for the GLB texture tests.
+node src/make-textured-glb.mjs tiny.png textured.glb
+ls -la poster.png clip.mp4 loop.gif jingle.mp3 crystal.glb tiny.png tiny.gif textured.glb

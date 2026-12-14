@@ -72,6 +72,16 @@ describe("spark.mjs", () => {
     assert.deepEqual(decode(url.split("#spark=")[1]), JSON.parse(readFileSync(join(dir, "remote.spark.json"), "utf8")));
     assert.equal(run("link", join(dir, "ok.spark.json")).status, 1);
   });
+  test("link --zip: the manifest and its local media, compressed into #sparkz=, for the viewer", async () => {
+    const r = run("link", join(dir, "ok.spark.json"), "--zip");
+    assert.equal(r.status, 0, r.stderr);
+    const url = r.stdout.trim();
+    assert.ok(url.startsWith("https://hotspoons.github.io/spark/view/#sparkz="));
+    const { decodeLink } = await import("../../src/bundle.js");
+    const m = await decodeLink(url);
+    assert.equal(m.title, "CLI test");
+    assert.match(m.assets.gem.src, /^blob:/);
+  });
   test("inline: the whole spark as a data:application/json attribute, local media inlined", async () => {
     const r = run("inline", join(dir, "ok.spark.json"));
     assert.equal(r.status, 0, r.stderr);

@@ -259,6 +259,18 @@ describe("3-D scene", () => {
     assert.deepEqual(m.layers[0].scene.camera, { position: [0, 0.3, 4], target: [0, 0, 0], fov: 50 });
     valid(m);
   });
+  test("the scene draws where its track sits: above a video track when moved above it", () => {
+    const p = project((p, clip) => clip(1, "img", 0));
+    p.tracks.splice(2, 0, { id: "scene", type: "scene", name: "3-D scene", clips: [] }); // V2, V1, scene, A1
+    p.scene.objects.push(newObject("box"));
+    const ids = (m) => m.layers.map((l) => l.id);
+    assert.equal(ids(compile(p, src))[0], "scene");
+    const [sceneTrack] = p.tracks.splice(2, 1);
+    p.tracks.unshift(sceneTrack); // scene, V2, V1, A1: on top
+    assert.equal(ids(compile(p, src)).filter((id) => !p.tracks[3].clips.some((c) => c.id === id)).at(-1), "scene");
+    sceneTrack.hidden = true;
+    assert.ok(!compile(p, src).layers.some((l) => l.scene));
+  });
   test("no objects, no scene layer", () => assert.ok(!compile(project(() => {}), src).layers.some((l) => l.scene)));
   test("rotations become radians", () => {
     const { m } = scene({ rotation: [90, 180, 0] });
@@ -268,6 +280,10 @@ describe("3-D scene", () => {
     const { m, o } = scene({ mesh: "glb" });
     assert.equal(m.layers[0].scene.nodes[0].mesh, "glb_glb");
     assert.deepEqual(m.assets.glb_glb, { src: "glb.bin", type: "model" });
+  });
+  test("a model with 'use its own colours' has no colour override (its textures and materials show)", () => {
+    const { m } = scene({ mesh: "glb", color: null });
+    assert.equal(m.layers[0].scene.nodes[0].color, null);
   });
   test("textures get their own looping, muted asset; video textures play from the object's start", () => {
     const { m, o } = scene({ map: "vid", start: 2, dur: 5 });

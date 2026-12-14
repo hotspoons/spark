@@ -3,7 +3,8 @@
 // project
 //   size [w, h], duration, background, loop, controls { fullscreen, volume, navigate }
 //   media:  [{ id, name, type: image|gif|video|audio|model, duration?, width?, height?, thumb?, peaks? }]
-//   tracks: [{ id, name, type: visual|audio, volume, muted, hidden, clips: [clip] }]   (top track draws on top)
+//   tracks: [{ id, name, type: visual|audio|scene, volume, muted, hidden, clips: [clip] }]   (top track draws on top;
+//            exactly one `scene` track places the 3-D scene in that order: drag it above a video to draw over it)
 //   clip:   { id, kind: media|text, media?, text?, start, dur, in, loop,
 //             x, y, w, h, opacity, scale, rotate, fit, space, depth, style,
 //             fadeIn, fadeOut, fadeInShape, fadeOutShape, fadeColor (null = to transparent, or a colour),
@@ -43,7 +44,7 @@ export function newProject(title = "Untitled spark") {
     loop: true,
     controls: { fullscreen: true, volume: true, navigate: false },
     media: [],
-    tracks: [newTrack("visual", "Video 1"), newTrack("audio", "Audio 1")],
+    tracks: [newTrack("visual", "Video 1"), newSceneTrack(), newTrack("audio", "Audio 1")],
     links: [],
     scene: { light: [0.4, 0.8, 1], background: null, camera: { position: [0, 0.3, 4], target: [0, 0, 0], fov: 50, keys: [] }, objects: [] },
     created: Date.now(),
@@ -52,6 +53,20 @@ export function newProject(title = "Untitled spark") {
 }
 
 export const newTrack = (type, name) => ({ id: uid("t"), name, type, volume: 1, muted: false, hidden: false, clips: [] });
+export const newSceneTrack = () => ({ id: "scene", name: "3-D scene", type: "scene", hidden: false, clips: [] });
+
+// Bring an older project up to date: one scene track, under the bottom video track (where the scene used to
+// be drawn), so it looks the same as before.
+export function normalize(p) {
+  const scenes = p.tracks.filter((t) => t.type === "scene");
+  if (scenes.length > 1) p.tracks = p.tracks.filter((t) => t.type !== "scene" || t === scenes[0]);
+  if (!scenes.length) {
+    const lastVisual = p.tracks.map((t) => t.type).lastIndexOf("visual");
+    p.tracks.splice(lastVisual + 1, 0, newSceneTrack());
+  }
+  for (const t of p.tracks) t.clips ||= [];
+  return p;
+}
 
 // Which props a clip's keyframes hold: audio clips their level, video clips their layout and level.
 export const keyPropsFor = (clip, track, media) => (track?.type === "audio" ? AUDIO_KEYS : media?.type === "video" ? VIDEO_KEYS : CLIP_KEYS);

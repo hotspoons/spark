@@ -159,7 +159,9 @@ export class FrameRenderer {
       else if (a.el?.tagName === "VIDEO" && a.el.readyState < 2) waits.push(Promise.race([once(a.el, "loadeddata"), once(a.el, "error"), new Promise((ok) => setTimeout(ok, 15000))]));
     }
     await Promise.all(waits);
-    // a render so models (loaded above) get uploaded, then a frame for the GL to settle
+    // a render so models (loaded above) get uploaded, their textures decoded, then a frame for the GL
+    this.p.render(0);
+    for (const s of this.p.scenes) await s.gl.settled?.();
     this.p.render(0);
     await new Promise((ok) => setTimeout(ok, 30));
   }

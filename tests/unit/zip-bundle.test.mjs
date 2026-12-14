@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { asset, dataUri } from "./helpers.mjs";
 import { crc32, writeZip, readZip, isZip, inflateRawBrowser } from "../../src/zip.js";
-import { loadSpark, unpackZip, toDataUri } from "../../src/bundle.js";
+import { loadSpark, unpackZip, toDataUri, decodeLink } from "../../src/bundle.js";
 import { loadBinary } from "../../src/assets.js";
 import { encode, decode } from "../../src/spark.js";
 
@@ -109,6 +109,14 @@ describe("loading a whole spark (data-spark)", () => {
     }
   });
   test("link hashes: encode/decode round-trips Unicode", () => assert.deepEqual(decode(encode(m)), m));
+  test("decodeLink: #spark= (JSON), #sparkz= (compressed JSON or a compressed zip with media)", async () => {
+    assert.deepEqual(await decodeLink("https://x/view/#spark=" + encode(m)), m);
+    assert.deepEqual(await decodeLink("https://x/view/#sparkz=" + deflateRawSync(enc.encode(JSON.stringify(m))).toString("base64url")), m);
+    const zip = writeZip([{ name: "spark.json", data: enc.encode(JSON.stringify({ ...m, assets: { p: "p.png" } })) }, { name: "p.png", data: asset("tiny.png") }]);
+    const z = await decodeLink("https://x/view/?a=1#sparkz=" + deflateRawSync(zip).toString("base64url"));
+    assert.match(z.assets.p.src, /^blob:/);
+    await assert.rejects(decodeLink("https://x/view/"), /no #spark/);
+  });
   test("loadBinary decodes base64 and percent-encoded data: URIs", async () => {
     assert.equal(dec.decode(await loadBinary("data:text/plain;base64,aGk=")), "hi");
     assert.equal(dec.decode(await loadBinary("data:text/plain,h%C3%A9")), "hé");

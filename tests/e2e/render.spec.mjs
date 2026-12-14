@@ -66,6 +66,32 @@ test.describe("frame renderer", () => {
   });
 });
 
+test("GLB models bring their own textures (live player and offline render)", async ({ page }) => {
+  const w = watchErrors(page);
+  await renderPage(page);
+  const m = { spark: 1, size: [320, 180], background: "#000", assets: { crate: "/assets/textured.glb" },
+    layers: [{ id: "s", scene: { camera: { position: [1.2, 1, 1.6], target: [0, 0, 0], fov: 50 }, light: [0.3, 1, 0.8], nodes: [{ id: "c", mesh: "crate", scale: 1.4 }] } }] };
+  // Colour spread and warmth in the middle of the frame: a textured crate is orange/purple and varied,
+  // an untextured one flat grey-white.
+  const stats = (url) => page.evaluate(async (url) => {
+    const i = new Image();
+    await new Promise((ok) => ((i.onload = ok), (i.src = url)));
+    const c = Object.assign(document.createElement("canvas"), { width: 64, height: 36 }), g = c.getContext("2d");
+    g.drawImage(i, 0, 0, 64, 36);
+    const d = g.getImageData(16, 6, 32, 24).data, px = [];
+    for (let k = 0; k < d.length; k += 4) if (d[k] + d[k + 1] + d[k + 2] > 30) px.push([d[k], d[k + 1], d[k + 2]]);
+    const mean = (j) => px.reduce((a, p) => a + p[j], 0) / px.length, sd = (j) => Math.sqrt(px.reduce((a, p) => a + (p[j] - mean(j)) ** 2, 0) / px.length);
+    return { n: px.length, warm: mean(0) - mean(2), spread: sd(0) + sd(1) + sd(2) };
+  }, url);
+  const off = await stats(await page.evaluate((m) => SparkTest.renderFrame(m, 0), m));
+  expect(off.n).toBeGreaterThan(200);
+  expect(off.warm).toBeGreaterThan(40);
+  expect(off.spread).toBeGreaterThan(40);
+  await page.evaluate((m) => SparkTest.live(m, 0), m);
+  await expect.poll(async () => (await stats("data:image/png;base64," + (await page.locator("#live .spark-player").screenshot()).toString("base64"))).warm, { timeout: 10000 }).toBeGreaterThan(40);
+  w.check();
+});
+
 test.describe("audio mix", () => {
   test("silence outside a clip's play window; the fade multiplies the level", async ({ page }) => {
     await renderPage(page);
@@ -167,6 +193,20 @@ test.describe("video export from the editor", () => {
       w.check();
     });
   }
+
+  test("4K: a 3840×2160 render", async ({ page }) => {
+    test.setTimeout(180_000);
+    await colourProject(page);
+    await ed(page, (p, s) => s.update((d) => (d.duration = 0.5)));
+    await page.locator("spark-editor").getByText("Export").first().click();
+    await menuPick(page, "Video");
+    const dlg = page.locator("se-render");
+    await dlg.locator("select").first().selectOption("2160p");
+    await expect(dlg.getByText(/^\s*Render 3840×2160/)).toBeVisible();
+    const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 150_000 }), dlg.getByText(/^\s*Render 3840/).click()]);
+    const info = await inspect(page, readFileSync(await dl.path()), "video/mp4").catch(() => null);
+    expect(info && [info.width, info.height]).toEqual([3840, 2160]);
+  });
 
   test("Frames (zip): every frame as PNG, the sound as WAV, and the ffmpeg command", async ({ page }) => {
     test.setTimeout(120_000);

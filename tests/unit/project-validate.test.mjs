@@ -2,15 +2,15 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
-import { newProject, newClip, newObject, newTrack, maxDur, valuesAt, keyPropsFor, hasSound, objStart, objDur, index, CLIP_KEYS, VIDEO_KEYS, AUDIO_KEYS } from "../../editor/src/project.js";
+import { newProject, newClip, newObject, newTrack, normalize, maxDur, valuesAt, keyPropsFor, hasSound, objStart, objDur, index, CLIP_KEYS, VIDEO_KEYS, AUDIO_KEYS } from "../../editor/src/project.js";
 import { validate } from "../../skills/spark-media/scripts/lib/validate.mjs";
 import { resolveControls } from "../../src/controls.js";
 import { json, root } from "./helpers.mjs";
 
 describe("project model", () => {
   const p = newProject();
-  test("a new project has a video and an audio track, a camera and no media", () => {
-    assert.deepEqual(p.tracks.map((t) => t.type), ["visual", "audio"]);
+  test("a new project has a video track, the 3-D scene's track beneath it, an audio track, a camera and no media", () => {
+    assert.deepEqual(p.tracks.map((t) => t.type), ["visual", "scene", "audio"]);
     assert.equal(p.format, "spark-editor/1");
     assert.deepEqual(p.scene.camera.position, [0, 0.3, 4]);
   });
@@ -72,6 +72,13 @@ describe("project model", () => {
     const { clips, trackOf } = index(q);
     assert.equal(clips.get(c.id), c);
     assert.equal(trackOf.get(c.id), q.tracks[0]);
+  });
+  test("normalize gives older projects one scene track, under the bottom video track (where the scene used to draw)", () => {
+    const old = { tracks: [newTrack("visual", "A"), newTrack("visual", "B"), newTrack("audio", "C")] };
+    assert.deepEqual(normalize(old).tracks.map((t) => t.type), ["visual", "visual", "scene", "audio"]);
+    const twice = { tracks: [{ type: "scene", id: "s1" }, newTrack("visual", "A"), { type: "scene", id: "s2" }] };
+    assert.deepEqual(normalize(twice).tracks.map((t) => t.id ?? t.type).filter((x) => x.startsWith?.("s")), ["s1"]);
+    assert.ok(normalize(twice).tracks.every((t) => Array.isArray(t.clips)));
   });
   test("ids are unique", () => {
     const ids = new Set(Array.from({ length: 500 }, () => newTrack("visual", "x").id));

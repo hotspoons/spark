@@ -86,6 +86,10 @@ writeFileSync(here("dist/spark-demo.html"), html);
 
 console.log(`spark.min.js ${(js.length / 1024).toFixed(1)} KB · spark-demo.html ${(html.length / 1024).toFixed(0)} KB`);
 
+// ---------- Spark viewer: dist/view/index.html, the runtime inlined (it mounts sparks itself: SPARK_MANUAL).
+mkdirSync(here("dist/view"), { recursive: true });
+writeFileSync(here("dist/view/index.html"), read("view/index.src.html").replace("<!--SPARK-JS-->", () => `<script>window.SPARK_MANUAL = true;</script>\n<script>${js.replace(/<\/script/gi, "<\\/script")}</script>`));
+
 // ---------- Spark Editor: dist/editor/index.html, one self-contained file (Lit, the Spark runtime,
 // fonts and sample media all inlined, so it deploys anywhere and runs offline).
 writeFileSync(here("editor/src/spark-runtime.gen.js"), `export default ${JSON.stringify(js)};\n`);

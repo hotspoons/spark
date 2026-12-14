@@ -24,11 +24,14 @@ class Inspector extends LitElement {
       .f > label { font-size: 11px; color: var(--color-text-muted); }
       .fv { display: flex; flex-direction: column; gap: 4px; }
       .fv > label { font-size: 11px; color: var(--color-text-muted); }
-      .two { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-      .three { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; }
+      .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+      .three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; --foyer-number-min-width: 0; --foyer-number-padding: 4px 5px; }
+      .two { --foyer-number-min-width: 0; }
+      .f > foyer-number, .f > .row foyer-number { --foyer-number-min-width: 56px; }
       foyer-number { width: 100%; }
       .ax { display: flex; align-items: center; gap: 3px; font-size: 9px; color: var(--color-text-muted); }
-      .ax foyer-number { flex: 1; min-width: 0; }
+      .ax foyer-number { flex: 1; min-width: 0; gap: 3px; }
+      .scroll { overflow-x: hidden; }
       .row { display: flex; align-items: center; gap: 6px; }
       .lvlrow { display: grid; grid-template-columns: minmax(0, 1fr) 104px; align-items: center; gap: 6px; }
       .lvlrow input[type="range"] { width: 100%; min-width: 0; margin: 0; }
@@ -152,6 +155,13 @@ class Inspector extends LitElement {
 
   track(t) {
     const g = (p) => p.tracks.find((x) => x.id === t.id);
+    if (t.type === "scene")
+      return html`
+        <div class="title">${icon("cube", 18)}<div class="t"><div class="n">3-D scene</div><div class="k">${store.project.scene.objects.length} objects</div></div></div>
+        <section>
+          ${this.check("Hidden", t.hidden, (p, v) => (g(p).hidden = v))}
+          <div class="hint">The scene draws where its track sits in the track list: drag its row above a video track to put your 3-D objects on top of it, or below to put them behind. Within the scene, nearer objects cover farther ones.</div>
+        </section>`;
     return html`
       <div class="title">${icon(t.type === "audio" ? "musical-note" : "computer-desktop", 18)}<div class="t"><div class="n">${t.name}</div><div class="k">${t.type} track · ${t.clips.length} clips</div></div></div>
       <section>
@@ -279,7 +289,8 @@ class Inspector extends LitElement {
         <div class="f"><label>Name</label><input type="text" .value=${o.name} @change=${(e) => this.set((p) => (g(p).name = e.target.value || o.name))}></div>
         ${this.sel("Shape", o.mesh, [...PRIMITIVES.map((x) => [x, x[0].toUpperCase() + x.slice(1)]), ...media.filter((m) => m.type === "model").map((m) => [m.id, `Model: ${m.name}`])], (p, val) => (g(p).mesh = val))}
         ${this.sel("Texture", o.map || "", [["", "None"], ...media.filter((m) => ["image", "gif", "video"].includes(m.type)).map((m) => [m.id, `${m.type}: ${m.name}`])], (p, val) => (g(p).map = val || null))}
-        ${this.color("Colour", typeof v.color === "string" ? v.color : "#ffffff", w((t, val) => (t.color = val)))}
+        ${act.mediaById(o.mesh)?.type === "model" ? this.check("Use the model's own colours (no tint)", !o.color, (p, val) => (g(p).color = val ? null : "#ffffff")) : ""}
+        ${o.color || act.mediaById(o.mesh)?.type !== "model" ? this.color(act.mediaById(o.mesh)?.type === "model" ? "Tint" : "Colour", typeof v.color === "string" ? v.color : "#ffffff", w((t, val) => (t.color = val))) : ""}
         ${this.check("Unlit (full brightness, good for screens)", o.unlit, (p, val) => (g(p).unlit = val))}
       </section>
       <section>

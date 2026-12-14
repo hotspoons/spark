@@ -54,6 +54,20 @@ export async function loadSpark(src) {
   return JSON.parse(new TextDecoder().decode(bytes));
 }
 
+// Links. "#spark=" carries base64url JSON; "#sparkz=" carries base64url of deflate-compressed bytes of
+// either the JSON or a zip of spark.json + media (so a link can hold a whole spark, media included).
+const fromBase64url = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+const inflate = async (bytes) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
+export async function decodeLink(href) {
+  const z = /#sparkz=([\w-]+)/.exec(href), j = /#spark=([\w-]+)/.exec(href);
+  if (z) {
+    const bytes = await inflate(fromBase64url(z[1]));
+    return isZip(bytes) ? unpackZip(bytes) : JSON.parse(new TextDecoder().decode(bytes));
+  }
+  if (j) return JSON.parse(new TextDecoder().decode(fromBase64url(j[1])));
+  throw new Error("no #spark= or #sparkz= in the link");
+}
+
 // A manifest as a data: URI for data-spark="…" (standard base64 of UTF-8 JSON).
 export function toDataUri(manifest) {
   let s = "";

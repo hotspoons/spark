@@ -72,7 +72,8 @@ export function removeMedia(id) {
 export function addTrack(type) {
   const n = p().tracks.filter((t) => t.type === type).length + 1;
   const t = newTrack(type, `${type === "audio" ? "Audio" : "Video"} ${n}`);
-  store.update((pr) => (type === "audio" ? pr.tracks.push(t) : pr.tracks.splice(pr.tracks.findIndex((x) => x.type === "audio") === -1 ? pr.tracks.length : pr.tracks.findIndex((x) => x.type === "audio"), 0, t)));
+  // New video tracks go on top (they draw over everything); audio tracks at the bottom.
+  store.update((pr) => (type === "audio" ? pr.tracks.push(t) : pr.tracks.unshift(t)));
   return t;
 }
 
@@ -127,6 +128,7 @@ export function deleteSelection() {
     else if (s.kind === "object" && s.key != null) pr.scene.objects.find((o) => o.id === s.id)?.keys.splice(s.key, 1);
     else if (s.kind === "object") pr.scene.objects = pr.scene.objects.filter((o) => o.id !== s.id);
     else if (s.kind === "camera" && s.key != null) pr.scene.camera.keys.splice(s.key, 1);
+    else if (s.kind === "track" && pr.tracks.find((x) => x.id === s.id)?.type === "scene") toast("The 3-D scene's track can be hidden or moved, not deleted");
     else if (s.kind === "track") {
       const t = pr.tracks.find((x) => x.id === s.id);
       const gone = new Set(t?.clips.map((c) => c.id));
@@ -345,6 +347,40 @@ export async function exportHtml() {
 
 // A project file is a .spark bundle: a zip holding project.json and media/<id>/<name> for each media item.
 export const PROJECT_EXT = ".spark";
+
+// A spark bundle: a zip of spark.json (the compiled manifest) and media/<file> for every file it uses.
+// It plays wherever a spark can be fetched: data-spark="bundle.zip", or the viewer's ?url=.
+export async function bundleBytes() {
+  const pr = p(), names = {}, files = [];
+  for (const m of pr.media) {
+    const blob = await media.blobFor(m.id);
+    if (!blob) continue;
+    names[m.id] = `media/${m.id}-${m.name.replace(/[^\w.-]+/g, "_")}`;
+    files.push({ name: names[m.id], data: new Uint8Array(await blob.arrayBuffer()) });
+  }
+  const manifest = compile(pr, (id) => names[id]);
+  return writeZip([{ name: "spark.json", data: new TextEncoder().encode(JSON.stringify(manifest)) }, ...files]);
+}
+
+export async function exportBundle() {
+  download(`${slug()}.zip`, await bundleBytes(), "application/zip");
+  toast("Exported a spark bundle: host it and open it in the viewer with ?url=…");
+}
+
+// The viewer next to this editor (…/spark/view/), or the public one when the editor runs from a file.
+export function viewerBase() {
+  return /\/editor\/?/.test(location.pathname) && location.protocol.startsWith("http") ? new URL("../view/", location.href.split(/[?#]/)[0]).href : "https://hotspoons.github.io/spark/view/";
+}
+
+// A link that carries the whole spark: deflate-compressed bundle, base64url, after #sparkz=.
+export async function shareLink() {
+  const zip = await bundleBytes();
+  const packed = new Uint8Array(await new Response(new Blob([zip]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());
+  let s = "";
+  for (let i = 0; i < packed.length; i += 0x8000) s += String.fromCharCode(...packed.subarray(i, i + 0x8000));
+  const b64 = btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return { url: `${viewerBase()}#sparkz=${b64}`, zipBytes: zip.length };
+}
 
 export async function saveProjectFile() {
   const enc = new TextEncoder(), files = [{ name: "project.json", data: enc.encode(JSON.stringify(p(), null, 1)) }];

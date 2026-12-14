@@ -46,7 +46,10 @@ write the JSON directly. No MCP server or build step is needed.
    - **one attribute:** `node scripts/spark.mjs inline my.spark.json [--zip]` prints
      `<figure data-spark="data:application/json;base64,…">` (or a base64 zip of manifest + media), for places
      that take pasted HTML. Keep media small, since everything is base64.
-   - **a link:** `node scripts/spark.mjs link my.spark.json` (the assets must be absolute URLs)
+   - **a link** for the Spark viewer: `node scripts/spark.mjs link my.spark.json` (the assets must be absolute
+     URLs), or `link --zip` to pack local media into a compressed `#sparkz=` link
+   - **a hosted bundle:** `inline --zip` produces a zip of `spark.json` plus media. Host it and share
+     `https://hotspoons.github.io/spark/view/?url=<its URL>`.
    - **an editor project** a human can open: a `.spark` bundle (see `reference/editor-project.md`)
 
 ## A minimal spark
@@ -83,5 +86,6 @@ write the JSON directly. No MCP server or build step is needed.
 - **A media asset belongs to one layer.** To show the same file twice (a split, a duplicate), declare two
   assets with the same `src`.
 - **Browsers block sound until a click.** Players start paused with a play button. Don't promise autoplay.
+- **Stacking is layer order.** To draw a scene over a video, put the scene layer after the video layer.
 - **World-space layers** (`"space": "world"`) need a scene layer. They pin where the opening camera sees
   them and are drawn in layer order, so they aren't hidden behind meshes.

@@ -42,6 +42,7 @@ Older `.spark-project.json` files (a single JSON with `mediaData: { id: dataURI 
       { "id": "c_clip", "kind": "media", "media": "m_clip", "start": 3, "dur": 3.5, "in": 0.5, "loop": false,
         "x": 0, "y": 0, "w": 960, "h": 540, "opacity": 1, "scale": 1, "rotate": 0, "fit": "cover", "space": "overlay", "volume": 1,
         "fadeIn": 0, "fadeOut": 0.5, "fadeInShape": "linear", "fadeOutShape": "linear", "fadeColor": "#000000", "keys": [] } ] },
+    { "id": "scene", "name": "3-D scene", "type": "scene", "hidden": false, "clips": [] },
     { "id": "t_audio", "name": "Audio 1", "type": "audio", "muted": false, "hidden": false, "clips": [
       { "id": "c_song", "kind": "media", "media": "m_song", "start": 0, "dur": 6, "in": 0, "loop": false,
         "volume": 0.8, "fadeIn": 0.5, "fadeOut": 1.5, "muted": false, "keys": [] } ] }
@@ -67,6 +68,9 @@ Older `.spark-project.json` files (a single JSON with `mediaData: { id: dataURI 
 
 - **media:**
   - `type` is `image`, `gif`, `video`, `audio` or `model` (GIFs are their own type here).
+- **tracks:** `visual`, `audio`, and exactly one `{ "id": "scene", "type": "scene", "name": "3-D scene",
+  "hidden": false, "clips": [] }` that places the 3-D scene in the stacking order (top of the list draws on
+  top). Projects without one get one under the bottom video track when opened.
   - `duration` (seconds) is needed for video, GIF and audio. It limits trims and drives the timeline.
   - `width` and `height` are used when placing clips.
   - `file` is a path relative to the project file. `spark.mjs project` copies the file into the `.spark` bundle

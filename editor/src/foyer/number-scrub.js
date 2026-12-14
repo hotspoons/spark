@@ -61,8 +61,9 @@ export class NumberScrub extends LitElement {
     }
     .field {
       position: relative;
-      min-width: 72px;
-      padding: 4px 10px;
+      flex: 1;
+      min-width: var(--foyer-number-min-width, 72px);
+      padding: var(--foyer-number-padding, 4px 10px);
       background: var(--color-surface);
       color: var(--color-text);
       border: 1px solid var(--color-border);
