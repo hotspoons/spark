@@ -1,0 +1,68 @@
+{
+  "spark": 1,
+  "title": "Spark Media demo",
+  "size": [960, 540],
+  "duration": 12,
+  "loop": true,
+  "background": "#0b0614",
+  "controls": { "navigate": { "speed": 2.5 } },
+  "assets": {
+    "poster": "#poster",
+    "clip": "#clip",
+    "loop": "#loop",
+    "jingle": "#jingle",
+    "crystal": "#crystal"
+  },
+  "layers": [
+    { "id": "bg", "asset": "poster" },
+    {
+      "id": "world", "opacity": 0,
+      "scene": {
+        "camera": { "position": [0, 0.3, 4.2], "target": [0, 0, 0], "fov": 45 },
+        "light": [0.5, 0.8, 1],
+        "nodes": [
+          { "id": "screen", "mesh": "plane", "map": "clip", "unlit": true, "position": [0, 0.15, -0.6], "rotation": [0, 0.25, 0], "scale": [2.4, 1.35, 1] },
+          { "id": "cube", "mesh": "box", "map": "loop", "position": [-1.7, -0.7, 0.4], "rotation": [0.4, 0.6, 0], "scale": 0.7 },
+          { "id": "gem", "mesh": "crystal", "color": "#ffd27a", "position": [1.5, -0.5, 0.8], "scale": 0.9 },
+          { "id": "moon", "mesh": "sphere", "color": "#8fd3ff", "position": [1.9, 1.0, -1.2], "scale": 0.5 }
+        ]
+      }
+    },
+    { "id": "sticker", "asset": "loop", "space": "world", "x": 34, "y": 300, "w": 200, "h": 113, "rotate": -8, "opacity": 0,
+      "style": { "border": "5px solid #fff", "borderRadius": "6px", "boxShadow": "0 8px 24px rgba(0,0,0,.5)" } },
+    { "id": "title", "text": "Spark Media", "opacity": 0, "scale": 0.6, "style": { "fontSize": "104px", "letterSpacing": "-2px" } },
+    { "id": "caption", "text": "", "x": 90, "y": 452, "w": 780, "h": 56, "opacity": 0,
+      "style": { "font": "600 28px/1 system-ui, sans-serif", "background": "rgba(0,0,0,.5)", "borderRadius": "999px" } }
+  ],
+  "timeline": [
+    { "at": 0, "do": "play", "target": "jingle" },
+    { "at": 0, "do": "tween", "target": "bg", "dur": 12, "ease": "linear", "to": { "scale": 1.18 } },
+    { "at": 0.2, "do": "tween", "target": "title", "dur": 1.2, "ease": "outBack", "to": { "opacity": 1, "scale": 1 } },
+    { "at": 0.8, "do": "set", "target": "caption", "to": { "text": "one tiny format · any media" } },
+    { "at": 0.8, "do": "tween", "target": "caption", "dur": 0.6, "to": { "opacity": 1 } },
+    { "at": 2.6, "do": "tween", "target": "title", "dur": 0.6, "ease": "in", "to": { "opacity": 0, "y": -140 } },
+    { "at": 2.6, "do": "tween", "target": "caption", "dur": 0.4, "to": { "opacity": 0 } },
+    { "at": 2.6, "do": "cue", "name": "enter-3d" },
+    { "at": 2.8, "do": "play", "target": "clip" },
+    { "at": 2.8, "do": "tween", "target": "world", "dur": 1, "to": { "opacity": 1 } },
+    { "at": 2.8, "do": "tween", "target": "bg", "dur": 1, "to": { "opacity": 0.35 } },
+    { "at": 2.8, "do": "tween", "target": "world.camera", "dur": 4, "to": { "position": [1.6, 0.6, 3.6] } },
+    { "at": 6.8, "do": "tween", "target": "world.camera", "dur": 4, "to": { "position": [-1.4, 0.2, 3.8] } },
+    { "at": 2.8, "do": "tween", "target": "world.cube", "dur": 9, "ease": "linear", "to": { "rotation": [6.68, 10.02, 0] } },
+    { "at": 2.8, "do": "tween", "target": "world.gem", "dur": 9, "ease": "linear", "to": { "rotation": [0, 12.57, 0] } },
+    { "at": 2.8, "do": "tween", "target": "world.moon", "dur": 9, "to": { "position": [-1.9, 1.1, -1.2] } },
+    { "at": 4, "do": "tween", "target": "sticker", "dur": 0.7, "ease": "outBack", "to": { "opacity": 1, "rotate": 6 } },
+    { "at": 4.2, "do": "set", "target": "caption", "to": { "text": "video → screen · GIF → cube · GLB crystal" } },
+    { "at": 4.2, "do": "tween", "target": "caption", "dur": 0.5, "to": { "opacity": 1 } },
+    { "at": 6, "do": "cue", "name": "halfway" },
+    { "at": 7.2, "do": "set", "target": "caption", "to": { "text": "every beat lives on one timeline" } },
+    { "at": 8.5, "do": "tween", "target": "world.gem", "dur": 1.2, "ease": "outElastic", "to": { "scale": 1.6, "color": "#ff7ab8" } },
+    { "at": 9.6, "do": "set", "target": "caption", "to": { "text": "no plugin? you still get the media" } },
+    { "at": 9.8, "do": "tween", "target": "sticker", "dur": 0.5, "to": { "opacity": 0 } },
+    { "at": 10.5, "do": "tween", "target": "world.gem", "dur": 0.8, "to": { "scale": 0.9, "color": "#ffd27a" } },
+    { "at": 11.2, "do": "tween", "target": "world", "dur": 0.8, "to": { "opacity": 0 } },
+    { "at": 11.2, "do": "tween", "target": "bg", "dur": 0.8, "to": { "opacity": 1 } },
+    { "at": 11.4, "do": "tween", "target": "caption", "dur": 0.5, "to": { "opacity": 0 } },
+    { "at": 11.9, "do": "cue", "name": "end" }
+  ]
+}

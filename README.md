@@ -1,0 +1,120 @@
+# ✦ Spark Media
+
+Fallback-friendly multimedia embeds. A *spark* is ordinary media (images, animated GIFs, video, audio,
+GLB models) plus a small JSON timeline. On a page that loads `spark.min.js` (about 29 KB, no
+dependencies), the pieces come together as one timed show with layers, tweens, a 3-D scene and synced
+sound. On a page without it, people see the plain media one after another, and a spark link is just a link.
+
+**Live demo gallery: <https://hotspoons.github.io/spark/>** (built from `dist/spark-demo.html`, a single
+self-contained file). Use the library straight from Pages with
+`<script src="https://hotspoons.github.io/spark/spark.min.js"></script>`.
+
+## Three ways to embed
+
+```html
+<!-- 1. Inline: the fallback media *is* the asset list -->
+<figure data-spark>
+  <img   data-spark-id="poster" src="poster.png" alt="…">
+  <video data-spark-id="clip"   src="clip.mp4" controls></video>
+  <audio data-spark-id="jingle" src="jingle.mp3" controls></audio>
+  <a     data-spark-id="crystal" href="crystal.glb">3-D crystal</a>
+  <script type="application/spark+json">{ "size": [960,540], "layers": […], "timeline": […] }</script>
+</figure>
+
+<!-- 2. External manifest -->
+<figure data-spark="show.spark.json"> …fallback media… </figure>
+
+<!-- 3. A link anyone can paste: the manifest is base64url JSON after #spark= -->
+<a href="https://example.com/#spark=eyJzaXplIjpb…">Watch the spark</a>
+
+<script src="spark.min.js"></script>
+```
+
+The script also watches for sparks added later (comments, chat, infinite scroll). Set
+`window.SPARK_MANUAL = true` to stop it scanning and call `Spark.scan(el)` or `Spark.mount(el)` yourself.
+`Spark.encode(manifest)` and `Spark.decode(str)` make and read link hashes.
+
+## Manifest
+
+| key | meaning |
+| --- | --- |
+| `size` | stage size in px, `[w, h]` (default 960×540). The player scales it to fit. |
+| `duration`, `loop` | seconds (default: the end of the last event), and whether it repeats. |
+| `background` | stage colour. |
+| `assets` | `id → src` or `{ src, type, loop, muted, volume, cors, normalize }`. `src` is a URL, a `data:` URI, or `#name` for the fallback element with `data-spark-id="name"`. Fallback elements are assets even if they aren't listed. Types (`image`, `video`, `audio`, `model`) are guessed from the extension. |
+| `layers` | drawn in order. Each has an `id` and one of `asset` (image, GIF or video, with `fit`), `text` (with CSS `style`) or `scene`. Layer props are `x y w h opacity scale rotate visible`. 2-D layers also take `space`, described below. |
+| `timeline` | events `{ at, do, target, … }`, described below. |
+| `controls` | optional viewer controls: `navigate`, `fullscreen` and `volume`, described below. |
+
+**Scenes** contain `camera {position, target, fov}`, `light [x,y,z]`, `background` and `nodes`. Each node
+has an `id`, a `mesh` (`box`, `plane`, `sphere`, or a model asset id), `map` (an image, GIF or video
+asset used as its texture), `color`, `unlit`, `position`, `rotation` (radians), `scale` (a number or
+`[x,y,z]`) and `opacity`. GLB models are centred and scaled to 1 unit unless the asset sets
+`normalize: false`. A node's `color` replaces the model's material colours.
+
+**Events** target a layer `id`, a scene node `layer.node`, `layer.camera`, or an asset:
+
+- `set` with `to: {…}` sets props, including `text`.
+- `tween` with `to: {…}`, `dur` and `ease` (`linear in out inOut outBack outBounce outElastic`) animates numbers, vectors and colours.
+- `show` and `hide` toggle visibility.
+- `play` and `stop` start or stop an audio or video asset on the timeline clock.
+- `cue` with a `name` fires a `spark:cue` DOM event on the host, so the page can react.
+
+## Overlay or world: where 2-D layers live
+
+A 2-D layer (image, GIF, video or text) has `"space": "overlay"` by default and stays fixed on the
+screen like a HUD. With `"space": "world"` it joins the 3-D scene instead. It is pinned to a plane exactly
+where it appears through the camera at the start, then stays at that spot as the camera moves or the viewer
+walks around, with true perspective and still as a crisp DOM element. Its own tweens (x, y, scale, rotate,
+opacity) keep working within that plane. The options are:
+
+- `depth`: how far in front of the opening camera the plane sits (default: the distance to the camera's `target`)
+- `anchor`: the time (in seconds) whose camera pins it, if not 0
+- `sceneLayer`: which scene it belongs to, when there are several
+
+World layers are drawn in layer order, so they aren't hidden behind 3-D meshes. A world layer that is partly
+behind the camera is hidden.
+
+Several sparks on one page can share media. A `"#name"` source is looked up in the spark's own fallback
+first, then anywhere on the page.
+
+## Optional controls
+
+Every spark gets play/pause and a seek bar (Space toggles play when the player has focus). Three more
+controls are opt-in. Each source below overrides the one before it:
+
+1. built-in defaults (all off)
+2. page defaults: `<meta name="spark-controls" content="fullscreen volume">` or `window.SPARK_DEFAULTS = { controls: {…} }`
+3. the spark's manifest: `"controls": { "navigate": { "speed": 2.5 }, "volume": true }` or `["navigate", "volume"]`
+4. the embed itself: `data-spark-controls="navigate -volume"` (a leading `-` turns a control off)
+
+- **navigate** makes the 3-D scene walkable. W/S or ↑/↓ move, A/D or ←/→ turn, Q/E or Insert/Home strafe, R/F or PageUp/PageDown fly, and Shift goes faster. Clicking captures the mouse to look around, and Esc lets go. The authored camera runs until the viewer touches a control, and the ⌖ button hands it back. Options are `speed`, `turn` and `layer` (which scene, when there are several).
+- **fullscreen** adds a ⛶ button (or press F when navigation is off). The stage letterboxes to fit the screen.
+- **volume** adds mute (or press M) and a volume slider, which scale every asset's own `volume`.
+
+## GIFs follow the clock
+
+Animated GIFs are decoded by the library (`src/gif.js`) and drawn frame by frame, so they pause, seek
+and loop with the show, both as 2-D layers and as 3-D textures. A GIF with no `play` event runs from
+time 0, while `play` starts it at that event's time. Without the library, GIFs animate on their own as usual.
+
+The timeline is pure: the state at time T comes from folding every event that has started by then.
+That makes seeking, scrubbing and looping exact, and media elements are re-synced whenever they
+drift more than 0.3 s from the clock.
+
+## Building
+
+```sh
+npm install
+npm run build      # dist/spark.min.js + dist/spark-demo.html (library and media inlined)
+npm run assets     # regenerate the stand-in demo media (needs ffmpeg; FFMPEG=/path/to/ffmpeg)
+```
+
+Sources are in `src/`: `spark.js` (discovery and API), `player.js`, `controls.js`, `nav.js`, `timeline.js`, `world.js`, `assets.js`, `gif.js`,
+`scene.js` (WebGL) and `meshes.js` (primitives and the GLB reader). The demo manifests live in `demo/`.
+
+## Limits (v0.1)
+
+- GLB only (no `.gltf` with external files). Base-colour factors are read, but textures, skins and morphs are not.
+- Browsers need a click before playing sound, so players start paused with a play button.
+- The demo page (`demo/`) has five sparks (a tour, overlay vs world, on the beat, GIF clock, easing) plus the no-plugin view and a link spark. `demo/generate.mjs` writes the two computed manifests. The demo media is generated stand-in material: a gradient, a Mandelbrot dive, a GIF cut from it, a synth jingle and a crystal model.

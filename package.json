@@ -1,0 +1,21 @@
+{
+  "name": "spark-media",
+  "version": "0.1.0",
+  "description": "Fallback-friendly multimedia embeds: images, GIFs, video, audio and 3-D on one timeline.",
+  "type": "module",
+  "main": "dist/spark.min.js",
+  "module": "src/spark.js",
+  "scripts": {
+    "build": "node build.mjs",
+    "assets": "sh assets/src/make-assets.sh"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hotspoons/spark.git"
+  },
+  "homepage": "https://hotspoons.github.io/spark/"
+}

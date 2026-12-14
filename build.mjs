@@ -1,0 +1,68 @@
+// Builds dist/spark.min.js and dist/spark-demo.html (one self-contained file: library and media inlined).
+// Usage: npm install && node build.mjs
+import { build } from "esbuild";
+import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+
+const here = (p) => new URL(p, import.meta.url);
+const read = (p) => readFileSync(here(p), "utf8");
+const { version } = JSON.parse(read("package.json"));
+mkdirSync(here("dist"), { recursive: true });
+
+await build({
+  entryPoints: [here("src/spark.js").pathname],
+  bundle: true,
+  minify: true,
+  format: "iife",
+  target: "es2020",
+  outfile: here("dist/spark.min.js").pathname,
+  banner: { js: `/*! Spark Media v${version} | spark.min.js */` },
+});
+const js = read("dist/spark.min.js");
+
+const MIME = { png: "image/png", gif: "image/gif", mp4: "video/mp4", mp3: "audio/mpeg", glb: "model/gltf-binary" };
+const inlineAssets = (s) =>
+  s.replace(/\{\{asset:([\w.-]+)\}\}/g, (_, f) => `data:${MIME[f.split(".").pop()]};base64,${readFileSync(here("assets/" + f)).toString("base64")}`);
+
+// Readable JSON for the "View source" panels: anything short stays on one line.
+const inline = (v) => JSON.stringify(v).replace(/"([^"]+)":/g, '"$1": ').replace(/,(?=["[{\d-])/g, ", ");
+const pretty = (v, pad = "") => {
+  if (v === null || typeof v !== "object" || inline(v).length + pad.length <= 110) return inline(v);
+  const inner = pad + "  ";
+  const items = Array.isArray(v) ? v.map((x) => inner + pretty(x, inner)) : Object.entries(v).map(([k, x]) => `${inner}"${k}": ${pretty(x, inner)}`);
+  return (Array.isArray(v) ? "[\n" : "{\n") + items.join(",\n") + "\n" + pad + (Array.isArray(v) ? "]" : "}");
+};
+const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const shorten = (s) => s.replace(/data:([\w/+-]+);base64,([\w+/=]{60,})/g, (_, m, b) => `data:${m};base64,… (${(b.length / 1024).toFixed(1)} KB)`);
+const details = (title, code) => `<details class="src"><summary>${title}</summary><pre><code>${esc(code)}</code></pre></details>`;
+
+const link = JSON.stringify(JSON.parse(inlineAssets(read("demo/link.spark.json"))));
+const hash = Buffer.from(link).toString("base64url");
+const manifest = (name) => JSON.parse(read(`demo/${name}.spark.json`));
+const src = read("demo/index.src.html");
+
+// Each <!--SPARK:name--> … <!--/SPARK:name--> block gets its manifest inlined and a "View source" panel.
+const BLOCK = /<!--SPARK:([\w-]+)-->\n([\s\S]*?)<!--\/SPARK:\1-->\n/g;
+const head = `<!-- in <head>: page-wide default controls -->\n<meta name="spark-controls" content="fullscreen volume">\n\n`;
+const sourceOf = (name, block) =>
+  block
+    .replace(/\{\{asset:([\w.-]+)\}\}/g, "$1")
+    .replace(/ class="plain"| id="demo"/g, "")
+    .replace(`{{manifest:${name}}}`, () => "\n    " + pretty(manifest(name), "    ") + "\n    ")
+    .replace(/^  /gm, "");
+let html = src.replace(BLOCK, (_, name, block) =>
+  block.replace(`{{manifest:${name}}}`, () => JSON.stringify(manifest(name)).replace(/</g, "\\u003c")) +
+  details(`View source: ${manifest(name).title}`, (name === "main" ? head : "") + sourceOf(name, block) + (name === "main" ? "\n<script src=\"spark.min.js\"></script>" : "")) + "\n");
+const linkSource = details("View source: spark link",
+  `<a href="https://spark.example/#spark=${hash.slice(0, 40)}…">▶ a spark that fits in a link</a>\n\n<!-- the part after #spark= is base64url JSON. Spark.decode() gives: -->\n` +
+  shorten(pretty(JSON.parse(link))));
+const mainBlock = src.match(/<!--SPARK:main-->\n([\s\S]*?)<!--\/SPARK:main-->/)[1]
+  .replace("{{manifest:main}}", () => JSON.stringify(manifest("main")).replace(/</g, "\\u003c"));
+html = inlineAssets(html)
+  .replace("<!--SOURCE:link-->", () => linkSource)
+  .replace("{{link-hash}}", () => hash)
+  .replace("{{link-length}}", () => (hash.length + 28).toLocaleString("en"))
+  .replace("<!--FALLBACK-COPY-->", () => inlineAssets(mainBlock).replace("data-spark ", "data-spark-off ").replace(' id="demo"', ""))
+  .replace("<!--SPARK-JS-->", () => `<script>${js.replace(/<\/script/gi, "<\\/script")}</script>`);
+writeFileSync(here("dist/spark-demo.html"), html);
+
+console.log(`spark.min.js ${(js.length / 1024).toFixed(1)} KB · spark-demo.html ${(html.length / 1024).toFixed(0)} KB`);

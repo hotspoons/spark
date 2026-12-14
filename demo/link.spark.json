@@ -1,0 +1,27 @@
+{
+  "spark": 1,
+  "title": "A spark that fits in a link",
+  "size": [640, 300],
+  "duration": 6,
+  "loop": true,
+  "background": "#160b2b",
+  "assets": { "crystal": "{{asset:crystal.glb}}" },
+  "layers": [
+    {
+      "id": "world",
+      "scene": {
+        "camera": { "position": [0, 0.2, 3], "fov": 40 },
+        "nodes": [{ "id": "gem", "mesh": "crystal", "color": "#7ad7ff", "position": [-1.1, 0, 0], "scale": 1.2 }]
+      }
+    },
+    { "id": "line", "text": "This whole spark\nlives in the link.", "x": 250, "w": 370, "opacity": 0,
+      "style": { "fontSize": "38px", "justifyContent": "flex-start", "textAlign": "left" } }
+  ],
+  "timeline": [
+    { "at": 0, "do": "tween", "target": "world.gem", "dur": 6, "ease": "linear", "to": { "rotation": [0, 6.283, 0] } },
+    { "at": 0, "do": "tween", "target": "world.gem", "dur": 3, "to": { "color": "#ffb347" } },
+    { "at": 3, "do": "tween", "target": "world.gem", "dur": 3, "to": { "color": "#7ad7ff" } },
+    { "at": 0.3, "do": "tween", "target": "line", "dur": 0.8, "ease": "out", "to": { "opacity": 1, "x": 230 } },
+    { "at": 5.2, "do": "tween", "target": "line", "dur": 0.6, "to": { "opacity": 0 } }
+  ]
+}

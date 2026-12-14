@@ -1,0 +1,28 @@
+{
+  "spark": 1,
+  "title": "GIFs on the show clock",
+  "size": [960, 360],
+  "duration": 6,
+  "loop": true,
+  "background": "#120d1e",
+  "assets": { "g0": "#loop", "g1": "#loop", "g2": "#loop" },
+  "layers": [
+    { "id": "title", "text": "One GIF, three copies, started 0.7 s apart", "y": 14, "h": 56, "style": { "fontSize": "30px" } },
+    { "id": "a", "asset": "g0", "x": 50, "y": 86, "w": 260, "h": 147, "style": { "borderRadius": "8px" } },
+    { "id": "b", "asset": "g1", "x": 350, "y": 86, "w": 260, "h": 147, "style": { "borderRadius": "8px" } },
+    { "id": "c", "asset": "g2", "x": 650, "y": 86, "w": 260, "h": 147, "style": { "borderRadius": "8px" } },
+    { "id": "la", "text": "plays at 0 s", "x": 50, "y": 240, "w": 260, "h": 34, "style": { "font": "600 18px/1 system-ui, sans-serif" } },
+    { "id": "lb", "text": "plays at 0.7 s", "x": 350, "y": 240, "w": 260, "h": 34, "style": { "font": "600 18px/1 system-ui, sans-serif" } },
+    { "id": "lc", "text": "plays at 1.4 s · stops at 4.5 s", "x": 630, "y": 240, "w": 300, "h": 34, "style": { "font": "600 17px/1 system-ui, sans-serif" } },
+    { "id": "foot", "text": "Pause or drag the seek bar: every frame follows the timeline", "y": 288, "h": 50,
+      "style": { "font": "600 20px/1 system-ui, sans-serif", "color": "#ffb347" } }
+  ],
+  "timeline": [
+    { "at": 0, "do": "play", "target": "g0" },
+    { "at": 0.7, "do": "play", "target": "g1" },
+    { "at": 1.4, "do": "play", "target": "g2" },
+    { "at": 4.5, "do": "stop", "target": "g2" },
+    { "at": 4.5, "do": "tween", "target": "c", "dur": 0.4, "to": { "opacity": 0.4 } },
+    { "at": 5.6, "do": "tween", "target": "c", "dur": 0.3, "to": { "opacity": 1 } }
+  ]
+}

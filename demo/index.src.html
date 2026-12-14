@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spark Media</title>
+<!-- Page default: every spark here gets full-screen and volume controls unless it says otherwise. -->
+<meta name="spark-controls" content="fullscreen volume">
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #0d0a14; color: #ece8f4; font: 15px/1.5 system-ui, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { margin: 0; font-size: 34px; letter-spacing: -1px; }
+  h1 span { color: #ffb347; }
+  h2 { font-size: 18px; margin: 36px 0 6px; }
+  p { margin: 4px 0 12px; color: #b9b2c9; }
+  code { background: #1d1729; padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  figure { margin: 0; }
+  figcaption { color: #8d85a0; font-size: 13px; margin-top: 8px; }
+  /* How a spark looks with no library: plain media, one after another. */
+  .plain > img, .plain > video, .plain > audio, .plain > a { display: block; max-width: 100%; margin: 0 0 10px; border-radius: 8px; }
+  .plain > a { color: #ffb347; }
+  .cues { font: 12px ui-monospace, monospace; color: #8d85a0; min-height: 18px; margin-top: 6px; }
+  .cues b { color: #ffb347; font-weight: 600; }
+  .linkbox a { color: #7ad7ff; word-break: break-all; }
+  details.src { margin-top: 10px; border: 1px solid #2a2238; border-radius: 8px; background: #120e1b; }
+  details.src summary { cursor: pointer; padding: 8px 12px; color: #ffb347; font-weight: 600; }
+  .toc { font-size: 13px; color: #8d85a0; margin: 10px 0 0; }
+  .toc a { color: #ffb347; text-decoration: none; }
+  figure > p { color: #8d85a0; }
+  details.src code { background: none; padding: 0; }
+  details.src pre { margin: 0; padding: 0 12px 12px; overflow: auto; max-height: 520px; font: 12px/1.45 ui-monospace, monospace; color: #d8d2e6; }
+</style>
+</head>
+<body>
+<main>
+  <h1><span>✦</span> Spark Media</h1>
+  <p>One small script turns plain images, GIFs, video, audio and 3-D models into a single timed show. Without the script, people just see the media.</p>
+
+  <nav class="toc">Demos: <a href="#s-main">the tour</a> · <a href="#s-room">overlay vs world</a> · <a href="#s-beat">on the beat</a> · <a href="#s-gifs">GIF clock</a> · <a href="#s-easing">easing</a> · <a href="#s-fallback">no plugin</a> · <a href="#s-link">in a link</a></nav>
+
+  <h2 id="s-main">1 · The tour</h2>
+  <p>Press play. The fractal video plays on a screen in a 3-D scene, the GIF wraps a spinning cube, a GLB crystal turns, and a jingle keeps time. Captions and tweens all run on one timeline. Click the scene to look around (WASD/arrows, Q E strafe, R F fly, Esc to let go). The title and captions are overlays and stay on screen. The GIF sticker is set to <code>"space": "world"</code>, so it stays where it was in the scene.</p>
+<!--SPARK:main-->
+  <figure data-spark class="plain" id="demo">
+    <img data-spark-id="poster" src="{{asset:poster.png}}" alt="A dusk-coloured poster">
+    <video data-spark-id="clip" src="{{asset:clip.mp4}}" controls muted playsinline></video>
+    <img data-spark-id="loop" src="{{asset:loop.gif}}" alt="A looping fractal GIF">
+    <audio data-spark-id="jingle" src="{{asset:jingle.mp3}}" controls></audio>
+    <a data-spark-id="crystal" href="{{asset:crystal.glb}}" download="crystal.glb">⬇ 3-D crystal (GLB)</a>
+    <script type="application/spark+json">{{manifest:main}}</script>
+    <figcaption>Spark Media demo · poster, video, GIF, jingle and a GLB model</figcaption>
+  </figure>
+<!--/SPARK:main-->
+  <div class="cues" id="cues">timeline cues show up here: </div>
+
+  <h2 id="s-room">2 · Overlay vs world</h2>
+  <p>A room to walk around in. The orange label is an <b>overlay</b> and stays on your screen. The GIF card and the blue and white labels are <b>world</b> layers. Each is pinned where it appears in the opening view, then moves with the room, even while the camera drifts on its own. <code>depth</code> sets how far away a world layer sits, which is why the yellow label is out past the pillars. These sparks take their media from the first one with <code>"#loop"</code> and <code>"#clip"</code>, so the page carries each file once.</p>
+<!--SPARK:room-->
+  <figure data-spark>
+    <script type="application/spark+json">{{manifest:room}}</script>
+    <p>Needs spark.min.js: a walkable room with overlay and world-space labels.</p>
+  </figure>
+<!--/SPARK:room-->
+
+  <h2 id="s-beat">3 · On the beat</h2>
+  <p>A note plays every quarter second in the jingle, and each one sets off a pulse, a colour change, a hopping moon and a counter update. That's 120 small timeline events, written by <code>demo/generate.mjs</code>. Seek anywhere and the audio and the pulses line up again. The caption under the moons is a world layer, so try walking around it.</p>
+<!--SPARK:beat-->
+  <figure data-spark>
+    <script type="application/spark+json">{{manifest:beat}}</script>
+    <p>Needs spark.min.js: a crystal pulsing in time with the jingle.</p>
+  </figure>
+<!--/SPARK:beat-->
+
+  <h2 id="s-gifs">4 · GIFs on the show clock</h2>
+  <p>GIFs are decoded by the library and drawn from the timeline's time, so <code>play</code> and <code>stop</code> work on them like on audio and video, and pausing really pauses them.</p>
+<!--SPARK:gifs-->
+  <figure data-spark>
+    <script type="application/spark+json">{{manifest:gifs}}</script>
+    <p>Needs spark.min.js: three copies of a GIF running on one clock.</p>
+  </figure>
+<!--/SPARK:gifs-->
+
+  <h2 id="s-easing">5 · Easing</h2>
+  <p>Every easing curve a tween can use, all running at once. This one is purely 2-D, with no 3-D scene, just text layers.</p>
+<!--SPARK:easing-->
+  <figure data-spark>
+    <script type="application/spark+json">{{manifest:easing}}</script>
+    <p>Needs spark.min.js: easing curves.</p>
+  </figure>
+<!--/SPARK:easing-->
+
+  <h2 id="s-fallback">6 · Without the library</h2>
+  <p>This is the first spark's markup marked <code>data-spark-off</code>, which is exactly what a site without the script shows. Every piece still works on its own.</p>
+<!--FALLBACK-COPY-->
+
+  <h2 id="s-link">7 · A spark in a link</h2>
+  <p>The manifest can also travel base64url-encoded after <code>#spark=</code>. With the script it's a player. Anywhere else it's an ordinary link. This one carries its own little GLB model ({{link-length}} characters in total).</p>
+  <div class="linkbox"><a href="https://spark.example/#spark={{link-hash}}">▶ spark.example: a spark that fits in a link</a></div>
+<!--SOURCE:link-->
+</main>
+<!--SPARK-JS-->
+<script>
+  const log = document.getElementById("cues");
+  document.getElementById("demo").addEventListener("spark:cue", (e) => {
+    log.insertAdjacentHTML("beforeend", ` <b>${e.detail.name}</b>@${e.detail.at}s`);
+    if (log.children.length > 9) log.children[0].remove();
+  });
+</script>
+</body>
+</html>

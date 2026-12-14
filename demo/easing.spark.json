@@ -1,0 +1,337 @@
+{
+  "spark": 1,
+  "title": "Easing curves",
+  "size": [
+    960,
+    450
+  ],
+  "duration": 5,
+  "loop": true,
+  "background": "#110c1c",
+  "layers": [
+    {
+      "id": "label-linear",
+      "text": "linear",
+      "x": 24,
+      "y": 18,
+      "w": 180,
+      "h": 48,
+      "style": {
+        "font": "600 20px/1 ui-monospace, monospace",
+        "justifyContent": "flex-start",
+        "color": "#b9b2c9",
+        "textShadow": "none"
+      }
+    },
+    {
+      "id": "ball-linear",
+      "text": "●",
+      "x": 220,
+      "y": 18,
+      "w": 48,
+      "h": 48,
+      "style": {
+        "fontSize": "40px",
+        "color": "#f04c4c"
+      }
+    },
+    {
+      "id": "label-in",
+      "text": "in",
+      "x": 24,
+      "y": 74,
+      "w": 180,
+      "h": 48,
+      "style": {
+        "font": "600 20px/1 ui-monospace, monospace",
+        "justifyContent": "flex-start",
+        "color": "#b9b2c9",
+        "textShadow": "none"
+      }
+    },
+    {
+      "id": "ball-in",
+      "text": "●",
+      "x": 220,
+      "y": 74,
+      "w": 48,
+      "h": 48,
+      "style": {
+        "fontSize": "40px",
+        "color": "#f0d04c"
+      }
+    },
+    {
+      "id": "label-out",
+      "text": "out",
+      "x": 24,
+      "y": 130,
+      "w": 180,
+      "h": 48,
+      "style": {
+        "font": "600 20px/1 ui-monospace, monospace",
+        "justifyContent": "flex-start",
+        "color": "#b9b2c9",
+        "textShadow": "none"
+      }
+    },
+    {
+      "id": "ball-out",
+      "text": "●",
+      "x": 220,
+      "y": 130,
+      "w": 48,
+      "h": 48,
+      "style": {
+        "fontSize": "40px",
+        "color": "#8ef04c"
+      }
+    },
+    {
+      "id": "label-inOut",
+      "text": "inOut",
+      "x": 24,
+      "y": 186,
+      "w": 180,
+      "h": 48,
+      "style": {
+        "font": "600 20px/1 ui-monospace, monospace",
+        "justifyContent": "flex-start",
+        "color": "#b9b2c9",
+        "textShadow": "none"
+      }
+    },
+    {
+      "id": "ball-inOut",
+      "text": "●",
+      "x": 220,
+      "y": 186,
+      "w": 48,
+      "h": 48,
+      "style": {
+        "fontSize": "40px",
+        "color": "#4cf08e"
+      }
+    },
+    {
+      "id": "label-outBack",
+      "text": "outBack",
+      "x": 24,
+      "y": 242,
+      "w": 180,
+      "h": 48,
+      "style": {
+        "font": "600 20px/1 ui-monospace, monospace",
+        "justifyContent": "flex-start",
+        "color": "#b9b2c9",
+        "textShadow": "none"
+      }
+    },
+    {
+      "id": "ball-outBack",
+      "text": "●",
+      "x": 220,
+      "y": 242,
+      "w": 48,
+      "h": 48,
+      "style": {
+        "fontSize": "40px",
+        "color": "#4cd0f0"
+      }
+    },
+    {
+      "id": "label-outBounce",
+      "text": "outBounce",
+      "x": 24,
+      "y": 298,
+      "w": 180,
+      "h": 48,
+      "style": {
+        "font": "600 20px/1 ui-monospace, monospace",
+        "justifyContent": "flex-start",
+        "color": "#b9b2c9",
+        "textShadow": "none"
+      }
+    },
+    {
+      "id": "ball-outBounce",
+      "text": "●",
+      "x": 220,
+      "y": 298,
+      "w": 48,
+      "h": 48,
+      "style": {
+        "fontSize": "40px",
+        "color": "#4c4cf0"
+      }
+    },
+    {
+      "id": "label-outElastic",
+      "text": "outElastic",
+      "x": 24,
+      "y": 354,
+      "w": 180,
+      "h": 48,
+      "style": {
+        "font": "600 20px/1 ui-monospace, monospace",
+        "justifyContent": "flex-start",
+        "color": "#b9b2c9",
+        "textShadow": "none"
+      }
+    },
+    {
+      "id": "ball-outElastic",
+      "text": "●",
+      "x": 220,
+      "y": 354,
+      "w": 48,
+      "h": 48,
+      "style": {
+        "fontSize": "40px",
+        "color": "#d04cf0"
+      }
+    }
+  ],
+  "timeline": [
+    {
+      "at": 0.4,
+      "do": "tween",
+      "target": "ball-linear",
+      "dur": 2,
+      "ease": "linear",
+      "to": {
+        "x": 840
+      }
+    },
+    {
+      "at": 2.8,
+      "do": "tween",
+      "target": "ball-linear",
+      "dur": 2,
+      "ease": "linear",
+      "to": {
+        "x": 220
+      }
+    },
+    {
+      "at": 0.4,
+      "do": "tween",
+      "target": "ball-in",
+      "dur": 2,
+      "ease": "in",
+      "to": {
+        "x": 840
+      }
+    },
+    {
+      "at": 2.8,
+      "do": "tween",
+      "target": "ball-in",
+      "dur": 2,
+      "ease": "in",
+      "to": {
+        "x": 220
+      }
+    },
+    {
+      "at": 0.4,
+      "do": "tween",
+      "target": "ball-out",
+      "dur": 2,
+      "ease": "out",
+      "to": {
+        "x": 840
+      }
+    },
+    {
+      "at": 2.8,
+      "do": "tween",
+      "target": "ball-out",
+      "dur": 2,
+      "ease": "out",
+      "to": {
+        "x": 220
+      }
+    },
+    {
+      "at": 0.4,
+      "do": "tween",
+      "target": "ball-inOut",
+      "dur": 2,
+      "ease": "inOut",
+      "to": {
+        "x": 840
+      }
+    },
+    {
+      "at": 2.8,
+      "do": "tween",
+      "target": "ball-inOut",
+      "dur": 2,
+      "ease": "inOut",
+      "to": {
+        "x": 220
+      }
+    },
+    {
+      "at": 0.4,
+      "do": "tween",
+      "target": "ball-outBack",
+      "dur": 2,
+      "ease": "outBack",
+      "to": {
+        "x": 840
+      }
+    },
+    {
+      "at": 2.8,
+      "do": "tween",
+      "target": "ball-outBack",
+      "dur": 2,
+      "ease": "outBack",
+      "to": {
+        "x": 220
+      }
+    },
+    {
+      "at": 0.4,
+      "do": "tween",
+      "target": "ball-outBounce",
+      "dur": 2,
+      "ease": "outBounce",
+      "to": {
+        "x": 840
+      }
+    },
+    {
+      "at": 2.8,
+      "do": "tween",
+      "target": "ball-outBounce",
+      "dur": 2,
+      "ease": "outBounce",
+      "to": {
+        "x": 220
+      }
+    },
+    {
+      "at": 0.4,
+      "do": "tween",
+      "target": "ball-outElastic",
+      "dur": 2,
+      "ease": "outElastic",
+      "to": {
+        "x": 840
+      }
+    },
+    {
+      "at": 2.8,
+      "do": "tween",
+      "target": "ball-outElastic",
+      "dur": 2,
+      "ease": "outElastic",
+      "to": {
+        "x": 220
+      }
+    }
+  ]
+}
