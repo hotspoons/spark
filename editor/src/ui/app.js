@@ -18,6 +18,7 @@ import "./timeline.js";
 import "./projects-dialog.js";
 import "./render-dialog.js";
 import "./share-dialog.js";
+import "./preview-dialog.js";
 
 const typing = (e) => e.composedPath().some((n) => n.tagName === "INPUT" || n.tagName === "TEXTAREA" || n.tagName === "SELECT" || n.isContentEditable);
 const mod = navigator.platform?.startsWith("Mac") ? "⌘" : "Ctrl+";
@@ -108,7 +109,7 @@ class SparkEditor extends LitElement {
 
   // Shortcuts match physical keys (KeyboardEvent.code), so they stay put on Dvorak and other layouts.
   onKey(e) {
-    if (typing(e)) return;
+    if (typing(e) || this.sparkPreview?._open) return; // (the preview's player has its own keys)
     const c = e.code, cmd = e.metaKey || e.ctrlKey;
     const run = (fn) => (e.preventDefault(), fn());
     if (cmd && c === "KeyZ") return run(() => (e.shiftKey ? store.redo() : store.undo()));
@@ -120,6 +121,7 @@ class SparkEditor extends LitElement {
     if (c === "Delete" || c === "Backspace") return run(act.deleteSelection);
     if (c === "KeyS") return run(act.splitAtPlayhead);
     if (c === "KeyK") return run(act.addKeyframe);
+    if (c === "KeyP") return run(() => this.sparkPreview.open());
     if (c === "Home") return run(() => store.seek(0));
     if (c === "End") return run(() => store.seek(store.project.duration));
     if (c === "ArrowLeft" || c === "ArrowRight") {
@@ -131,6 +133,7 @@ class SparkEditor extends LitElement {
   }
 
   get preview() { return this.renderRoot.querySelector("se-preview"); }
+  get sparkPreview() { return this.renderRoot.querySelector("se-spark-preview"); }
   get timeline() { return this.renderRoot.querySelector("se-timeline"); }
 
   menu(e, items) {
@@ -204,6 +207,7 @@ class SparkEditor extends LitElement {
         <button class="btn ghost" @click=${this.projectMenu}>${icon("folder", 15)} Project ${icon("chevron-down", 12)}</button>
         <button class="btn ghost" @click=${() => this.renderRoot.querySelector("#media").click()}>${icon("plus", 15)} Import media</button>
         <button class="btn ghost" @click=${this.exportMenu}>${icon("arrow-up-tray", 15)} Export ${icon("chevron-down", 12)}</button>
+        <button class="btn primary" title="Preview the spark as viewers will see it (P)" @click=${() => this.sparkPreview.open()}>${icon("play", 13)} Preview</button>
         <span class="sep"></span>
         <button class="btn icon ghost" title="Undo (${mod}Z)" ?disabled=${!store.past.length} @click=${() => store.undo()}>${icon("arrow-uturn-left", 16)}</button>
         <button class="btn icon ghost" title="Redo (${mod}⇧Z)" ?disabled=${!store.future.length} @click=${() => store.redo()}>${icon("arrow-uturn-right", 16)}</button>
@@ -232,6 +236,7 @@ class SparkEditor extends LitElement {
       <se-projects></se-projects>
       <se-render></se-render>
       <se-share></se-share>
+      <se-spark-preview></se-spark-preview>
       ${this._dropping ? html`<div class="drop">Drop images, GIFs, video, audio, GLB models or a zip of them to import, or a .spark project to open it</div>` : ""}
     `;
   }

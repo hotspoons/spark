@@ -46,6 +46,9 @@ self-contained file). Use the library straight from Pages with
 - **Right-click** anything for its options: clips (split, loop, mute, fades, fade colour), tracks, empty lanes,
   3-D objects, the camera, transitions and library items. 2-D clips can be overlays or pinned in the scene.
 - **Preview:** a live Spark player that follows the playhead. Drag or resize the selected clip right on it.
+- **Preview the spark (P):** the top bar's Preview button opens a modal player that fills most of the screen.
+  It plays from the start or from the playhead, exactly as viewers will see it, with the spark's own controls
+  (play, seek, full screen, volume, Explore). Esc closes it.
 - **Saving:** undo/redo, autosave to the browser, a project list, and **`.spark` project files**: one zip
   holding `project.json` and the media, which opens with Project > Open project file (or by dropping it on the
   editor). Older `.spark-project.json` files still open.

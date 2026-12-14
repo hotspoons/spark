@@ -210,6 +210,20 @@ test.describe("timeline", () => {
     expect(await sceneCoverage(p)).toBe(0);
   });
 
+  test("the stage re-fits when the player's box resizes (even from zero width)", async ({ page }) => {
+    await blank(page);
+    const r = await page.evaluate(async () => {
+      const h = document.createElement("div");
+      h.style.width = "0px";
+      document.body.append(h);
+      const p = new Spark.Player({ spark: 1, size: [960, 540], layers: [{ id: "t", text: "x" }] }, h);
+      h.style.width = "800px";
+      await new Promise((ok) => setTimeout(ok, 200));
+      return [p.stage.getBoundingClientRect().width, p.root.getBoundingClientRect().height];
+    });
+    expect(r).toEqual([800, 450]);
+  });
+
   test("destroy() removes the player, stops media and frees the GL context", async ({ page }) => {
     await blank(page);
     const p = await addSpark(page, inlineSpark({ spark: 1, layers: [{ id: "s", scene: { nodes: [{ id: "b" }] } }] }));
