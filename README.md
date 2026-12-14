@@ -88,8 +88,13 @@ compiler (`scripts/lib/compile.mjs`).
   <script type="application/spark+json">{ "size": [960,540], "layers": […], "timeline": […] }</script>
 </figure>
 
-<!-- 2. External manifest -->
+<!-- 2. External manifest, or a zip of manifest + media -->
 <figure data-spark="show.spark.json"> …fallback media… </figure>
+<figure data-spark="show.zip"> …fallback media… </figure>
+
+<!-- 2b. The whole spark inside the attribute: base64 JSON, or a base64 zip of spark.json + media -->
+<figure data-spark="data:application/json;base64,eyJzcGFyayI6MSwi…"></figure>
+<figure data-spark="data:application/zip;base64,UEsDBBQAAAAAA…"></figure>
 
 <!-- 3. A link anyone can paste: the manifest is base64url JSON after #spark= -->
 <a href="https://example.com/#spark=eyJzaXplIjpb…">Watch the spark</a>
@@ -168,6 +173,22 @@ time 0, while `play` starts it at that event's time. Without the library, GIFs a
 The timeline is pure: the state at time T comes from folding every event that has started by then.
 That makes seeking, scrubbing and looping exact, and media elements are re-synced whenever they
 drift more than 0.3 s from the clock.
+
+## Testing
+
+```sh
+npm test            # build, then unit tests and browser tests
+npm run test:unit   # node --test: timeline, geometry, GIF/GLB readers, zip, spark loading, compiler, project
+                    # model, validator, the skill's CLI (no browser needed)
+npm run test:e2e    # Playwright (Chromium): the player (every embed form, timeline, media sync, GIF clock, 3-D,
+                    # controls, full screen, Explore, world space) and the editor (library, paste, zip import,
+                    # drag-and-drop, moves/snapping, trims, split/undo, links, keyframes, fades, gain, 3-D
+                    # objects, context menus, save/open, export, projects, settings)
+```
+
+The browser tests serve the repository over HTTP (`tests/serve.mjs`, port 4173) and generate their
+fixtures in `tests/fixtures/generated/`. First-time setup: `npx playwright install chromium`. CI runs both
+suites on every push (`.github/workflows/test.yml`).
 
 ## Building
 

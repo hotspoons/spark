@@ -1,0 +1,36 @@
+{
+  "spark": 1,
+  "title": "Inline assets",
+  "size": [960, 360],
+  "duration": 6,
+  "loop": true,
+  "background": "#120d1e",
+  "assets": {
+    "bg": "{{asset:tiny.png}}",
+    "anim": "{{asset:tiny.gif}}",
+    "s1": "{{asset:star.svg}}",
+    "s2": "{{asset:star.svg}}",
+    "s3": "{{asset:star.svg}}"
+  },
+  "layers": [
+    { "id": "bg", "asset": "bg", "fit": "cover", "opacity": 0.55, "style": { "filter": "blur(6px)" } },
+    { "id": "sticker", "asset": "anim", "x": 700, "y": 110, "w": 192, "h": 108, "rotate": 6,
+      "style": { "border": "4px solid #fff", "borderRadius": "6px", "imageRendering": "pixelated" } },
+    { "id": "s1", "asset": "s1", "x": 80, "y": 150, "w": 60, "h": 60, "fit": "contain", "opacity": 0 },
+    { "id": "s2", "asset": "s2", "x": 170, "y": 150, "w": 60, "h": 60, "fit": "contain", "opacity": 0 },
+    { "id": "s3", "asset": "s3", "x": 260, "y": 150, "w": 60, "h": 60, "fit": "contain", "opacity": 0 },
+    { "id": "title", "text": "Every asset here\nis inline base64", "x": 340, "y": 90, "w": 360, "h": 180,
+      "style": { "fontSize": "36px", "justifyContent": "flex-start", "textAlign": "left" } }
+  ],
+  "timeline": [
+    { "at": 0.2, "do": "tween", "target": "s1", "dur": 0.6, "ease": "outBack", "to": { "opacity": 1, "y": 120 } },
+    { "at": 0.5, "do": "tween", "target": "s2", "dur": 0.6, "ease": "outBack", "to": { "opacity": 1, "y": 120 } },
+    { "at": 0.8, "do": "tween", "target": "s3", "dur": 0.6, "ease": "outBack", "to": { "opacity": 1, "y": 120 } },
+    { "at": 1.5, "do": "tween", "target": "s2", "dur": 3, "ease": "linear", "to": { "rotate": 360 } },
+    { "at": 0, "do": "tween", "target": "sticker", "dur": 3, "ease": "inOut", "to": { "rotate": -6 } },
+    { "at": 3, "do": "tween", "target": "sticker", "dur": 3, "ease": "inOut", "to": { "rotate": 6 } },
+    { "at": 5.2, "do": "tween", "target": "s1", "dur": 0.5, "to": { "opacity": 0 } },
+    { "at": 5.3, "do": "tween", "target": "s2", "dur": 0.5, "to": { "opacity": 0 } },
+    { "at": 5.4, "do": "tween", "target": "s3", "dur": 0.5, "to": { "opacity": 0 } }
+  ]
+}

@@ -19,7 +19,9 @@ const once = (key, make) => (decoded.has(key) ? decoded.get(key) : (decoded.set(
 export async function loadBinary(src) {
   const m = /^data:[^,]*?(;base64)?,(.*)$/s.exec(src);
   if (m) {
-    const raw = m[1] ? atob(m[2]) : decodeURIComponent(m[2]);
+    // Percent-encoded text is UTF-8 (so é and ✦ survive); base64 (standard or base64url, padded or not) is bytes.
+    if (!m[1]) return new TextEncoder().encode(decodeURIComponent(m[2])).buffer;
+    const raw = atob(m[2].replace(/-/g, "+").replace(/_/g, "/").replace(/\s/g, ""));
     const out = new Uint8Array(raw.length);
     for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
     return out.buffer;

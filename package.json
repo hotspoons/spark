@@ -1,15 +1,19 @@
 {
   "name": "spark-media",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Fallback-friendly multimedia embeds: images, GIFs, video, audio and 3-D on one timeline.",
   "type": "module",
   "main": "dist/spark.min.js",
   "module": "src/spark.js",
   "scripts": {
     "build": "node build.mjs",
-    "assets": "sh assets/src/make-assets.sh"
+    "assets": "sh assets/src/make-assets.sh",
+    "test": "node build.mjs && npm run test:unit && npm run test:e2e",
+    "test:unit": "node --test \"tests/unit/*.test.mjs\"",
+    "test:e2e": "playwright test"
   },
   "devDependencies": {
+    "@playwright/test": "^1.64.1",
     "esbuild": "^0.25.0"
   },
   "license": "MIT",

@@ -23,6 +23,13 @@ function follow(onMove, onUp) {
 
 const entity = (p, sel) => (sel.kind === "clip" ? index(p).clips.get(sel.id) : sel.kind === "object" ? p.scene.objects.find((o) => o.id === sel.id) : p.scene.camera);
 
+// Of a start snap and an end snap (already shifted back to a start), keep the one that actually snapped
+// and is closer; with neither, the raw position.
+function bestSnap(raw, a, b) {
+  const da = a !== raw ? Math.abs(a - raw) : Infinity, db = b !== raw ? Math.abs(b - raw) : Infinity;
+  return da === Infinity && db === Infinity ? raw : da <= db ? a : b;
+}
+
 export const DragMixin = (Base) => class extends Base {
   // The nearest snap target within ~8px: 0, the playhead, the end, other clips' edges and keyframes.
   snapTime(t, exclude, alt) {
@@ -51,8 +58,8 @@ export const DragMixin = (Base) => class extends Base {
       store.update((p) => {
         const { clips, trackOf } = index(p), cl = clips.get(c.id);
         if (mode === "move") {
-          const raw = Math.max(0, o.start + dx), s1 = this.snapTime(raw, c.id, ev.altKey), s2 = this.snapTime(raw + o.dur, c.id, ev.altKey) - o.dur;
-          cl.start = +Math.max(0, Math.abs(s1 - raw) <= Math.abs(s2 - raw) ? s1 : s2).toFixed(3);
+          const raw = Math.max(0, o.start + dx);
+          cl.start = +Math.max(0, bestSnap(raw, this.snapTime(raw, c.id, ev.altKey), this.snapTime(raw + o.dur, c.id, ev.altKey) - o.dur)).toFixed(3);
           const row = this.rowAt(ev.clientY), from_ = trackOf.get(c.id);
           if (row?.kind === "track" && row.track.id !== from_.id && row.track.type === from_.type) {
             from_.clips = from_.clips.filter((x) => x.id !== c.id);
@@ -148,8 +155,8 @@ export const DragMixin = (Base) => class extends Base {
       store.update((p) => {
         const ob = p.scene.objects.find((x) => x.id === o.id);
         if (mode === "move") {
-          const raw = Math.max(0, s0 + dx), a = this.snapTime(raw, null, ev.altKey), b = this.snapTime(raw + d0, null, ev.altKey) - d0;
-          ob.start = +Math.max(0, Math.abs(a - raw) <= Math.abs(b - raw) ? a : b).toFixed(3);
+          const raw = Math.max(0, s0 + dx);
+          ob.start = +Math.max(0, bestSnap(raw, this.snapTime(raw, null, ev.altKey), this.snapTime(raw + d0, null, ev.altKey) - d0)).toFixed(3);
           ob.dur = d0;
         } else if (mode === "trim-l") {
           const ns = Math.min(s0 + d0 - MIN, Math.max(0, this.snapTime(s0 + dx, null, ev.altKey)));
@@ -240,9 +247,14 @@ export const DragMixin = (Base) => class extends Base {
   endDown(e) {
     e.stopPropagation();
     const from = store.snapshot();
+    this._holdWidth = this.renderRoot.querySelector(".ticks").offsetWidth;
     follow((ev) => {
       const t = Math.max(0.5, Math.round(this.snapTime(this.timeAt(ev.clientX), null, ev.altKey) * 10) / 10);
       store.update((p) => (p.duration = t), { transient: true });
-    }, () => store.snapshot() !== from && store.update(() => {}, { from }));
+    }, () => {
+      this._holdWidth = 0;
+      if (store.snapshot() !== from) store.update(() => {}, { from });
+      else this.requestUpdate();
+    });
   }
 };

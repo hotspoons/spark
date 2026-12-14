@@ -391,7 +391,9 @@ class Timeline extends DragMixin(LitElement) {
   }
 
   render() {
-    const p = store.project, rows = this.rows(), width = Math.max(this.x(p.duration) + 300, (this.scroller?.clientWidth || 1000) - HEAD);
+    // (_holdWidth keeps the content from shrinking under a drag: a shrinking scroll area moves the view and
+    // the drag with it)
+    const p = store.project, rows = this.rows(), width = Math.max(this.x(p.duration) + 300, (this.scroller?.clientWidth || 1000) - HEAD, this._holdWidth || 0);
     const totalH = rows.reduce((n, r) => n + r.h, 0), { out: ticks, major } = this.ticks(width), s = store.selection;
     const linked = new Map();
     for (const l of p.links) ((linked.get(l.from) || linked.set(l.from, {}).get(l.from)).out = true), ((linked.get(l.to) || linked.set(l.to, {}).get(l.to)).in = true);

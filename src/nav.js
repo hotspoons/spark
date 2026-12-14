@@ -46,11 +46,19 @@ export class Navigator {
       this.pending = false;
     });
     document.addEventListener("pointerlockerror", () => this.pending && this.enterDrag());
+    // Captured mouse: movementX/Y. Drag-to-look: deltas of the pointer position (movementX isn't
+    // dependable outside pointer lock).
     document.addEventListener("mousemove", (e) => {
-      if (this.locked || (this.dragLook && this.dragging)) this.look(e.movementX, e.movementY);
+      if (this.locked) return this.look(e.movementX, e.movementY);
+      if (!this.dragLook || !this.dragging) return;
+      this.look(e.clientX - this.lastX, e.clientY - this.lastY);
+      [this.lastX, this.lastY] = [e.clientX, e.clientY];
     });
     stage.addEventListener("mousedown", (e) => {
-      if (this.dragLook) (this.dragging = true), e.preventDefault();
+      if (!this.dragLook) return;
+      this.dragging = true;
+      [this.lastX, this.lastY] = [e.clientX, e.clientY];
+      e.preventDefault();
     });
     document.addEventListener("mouseup", () => (this.dragging = false));
   }

@@ -1,6 +1,6 @@
-// Generated from editor/src/zip.js by build.mjs: the zip reader/writer behind .spark project bundles.
+// Generated from src/zip.js by build.mjs: the zip reader/writer behind .spark project bundles.
 
-// editor/src/zip.js
+// src/zip.js
 var CRC = new Uint32Array(256).map((_, n) => {
   let c = n;
   for (let k = 0; k < 8; k++) c = c & 1 ? 3988292384 ^ c >>> 1 : c >>> 1;

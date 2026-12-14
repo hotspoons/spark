@@ -43,6 +43,9 @@ write the JSON directly. No MCP server or build step is needed.
      inlined and the page still works without JavaScript)
    - **an embed** for an existing page: a `<figure data-spark>` with fallback media and the manifest in a
      `<script type="application/spark+json">`, plus `<script src="https://hotspoons.github.io/spark/spark.min.js">`
+   - **one attribute:** `node scripts/spark.mjs inline my.spark.json [--zip]` prints
+     `<figure data-spark="data:application/json;base64,…">` (or a base64 zip of manifest + media), for places
+     that take pasted HTML. Keep media small, since everything is base64.
    - **a link:** `node scripts/spark.mjs link my.spark.json` (the assets must be absolute URLs)
    - **an editor project** a human can open: a `.spark` bundle (see `reference/editor-project.md`)
 

@@ -106,8 +106,10 @@ export class Player {
           console.warn("spark: 3-D layer skipped:", e.message);
           continue;
         }
-        this.base[L.id + ".camera"] = { ...(L.scene.camera || {}) };
-        for (const n of L.scene.nodes || []) this.base[`${L.id}.${n.id}`] = { ...n, ...(n.color ? { color: toColor(n.color) } : {}) };
+        this.base[L.id + ".camera"] = { position: [0, 0, 4], target: [0, 0, 0], fov: 50, ...(L.scene.camera || {}) };
+        for (const n of L.scene.nodes || [])
+          // (no colour keeps a model's own material colours)
+          this.base[`${L.id}.${n.id}`] = { position: [0, 0, 0], rotation: [0, 0, 0], scale: 1, opacity: 1, alpha: 1, ...n, color: n.color ? toColor(n.color) : undefined };
       } else if (L.text != null) {
         node = h("div", "spark-text");
         Object.assign(node.style, L.style || {});
@@ -128,7 +130,9 @@ export class Player {
         wrap.append(node);
       }
       stage.append(wrap || node);
-      const s = { x: 0, y: 0, w: W, h: H, opacity: 1, scale: 1, rotate: 0, visible: true };
+      // Every animatable prop has a default, so a tween always starts from a value (a fade-out of an
+      // untouched alpha starts at 1 rather than jumping to 0).
+      const s = { x: 0, y: 0, w: W, h: H, opacity: 1, scale: 1, rotate: 0, visible: true, alpha: 1, fade: 1, volume: 1 };
       for (const p of LAYER_PROPS) if (L[p] !== undefined) s[p] = L[p];
       this.base[L.id] = s;
       this.layers.push({ id: L.id, node, wrap, L });

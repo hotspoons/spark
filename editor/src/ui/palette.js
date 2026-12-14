@@ -42,16 +42,17 @@ async function fromText(text) {
 const time = (s) => (s >= 60 ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : `${s.toFixed(1)}s`);
 
 class Palette extends LitElement {
-  static properties = { _busy: { state: true } };
+  static properties = { _busy: { state: true }, armed: { type: Boolean, reflect: true } };
   static styles = [
     base,
     css`
       :host { display: flex; flex-direction: column; background: var(--color-surface); overflow: hidden; outline: none; position: relative; transition: box-shadow .15s; }
-      /* Click the library to "arm" it for pasting. */
-      :host(:focus-within) { box-shadow: inset 0 0 0 2px var(--color-accent), inset 0 0 40px color-mix(in oklab, var(--color-accent) 18%, transparent); }
+      /* Click the library to "arm" it for pasting. (Not keyboard focus: a focusable host stops native
+       * drag-and-drop from starting inside it in Chrome.) */
+      :host([armed]) { box-shadow: inset 0 0 0 2px var(--color-accent), inset 0 0 40px color-mix(in oklab, var(--color-accent) 18%, transparent); }
       .armed { display: none; margin: 8px 10px 0; padding: 7px 10px; border-radius: var(--radius-md); font-size: 11px; align-items: center; gap: 8px;
         background: color-mix(in oklab, var(--color-accent) 18%, transparent); border: 1px solid color-mix(in oklab, var(--color-accent) 55%, transparent); }
-      :host(:focus-within) .armed { display: flex; }
+      :host([armed]) .armed { display: flex; }
       .armed kbd { font: 600 10px var(--font-mono); padding: 1px 5px; border-radius: 3px; border: 1px solid var(--color-border); background: var(--color-surface); }
       .scroll { overflow: auto; flex: 1; padding: 10px; display: flex; flex-direction: column; gap: 14px; }
       .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -88,8 +89,24 @@ class Palette extends LitElement {
   constructor() {
     super();
     store.addEventListener("change", (e) => e.detail === "project" && this.requestUpdate());
-    this.tabIndex = 0;
-    this.addEventListener("paste", (e) => this.onPaste(e));
+    // Armed by a click inside, disarmed by a click anywhere else or Esc; while armed, paste imports.
+    // On click, not pointerdown: changing state while the button is down cancels a native drag in Chrome
+    // (and a drag never makes a click).
+    this.addEventListener("click", () => (this.armed = true));
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    window.addEventListener("pointerdown", (this._disarm = (e) => !e.composedPath().includes(this) && (this.armed = false)), true);
+    window.addEventListener("keydown", (this._esc = (e) => e.key === "Escape" && (this.armed = false)));
+    window.addEventListener("paste", (this._paste = (e) => this.armed && this.onPaste(e)));
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    window.removeEventListener("pointerdown", this._disarm, true);
+    window.removeEventListener("keydown", this._esc);
+    window.removeEventListener("paste", this._paste);
   }
 
   // Ctrl/⌘+V while the library has focus: files on the clipboard (copied images, screenshots, files
@@ -120,7 +137,7 @@ class Palette extends LitElement {
       if (!files.length) return toast("No media on the clipboard. Copy an image, or a link to a media file.", { tone: "warn" });
       act.importFiles(files);
     } catch {
-      this.focus();
+      this.armed = true;
       toast(`Your browser didn't let the button read the clipboard. Press ${navigator.platform?.startsWith("Mac") ? "⌘" : "Ctrl"}+V now instead.`, { tone: "warn", ttl: 5000 });
     }
   }

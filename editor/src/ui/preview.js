@@ -92,8 +92,10 @@ class Preview extends LitElement {
     pl.play();
     store.playing = true;
     store.emit("playing");
+    // The clock follows whichever player is current: edits rebuild the player mid-playback.
     const tick = () => {
-      if (!store.playing || pl !== this.player) return;
+      const pl = this.player;
+      if (!store.playing || !pl) return;
       store.time = pl.T;
       store.emit("time");
       if (!pl.playing) {

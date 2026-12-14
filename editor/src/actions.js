@@ -6,7 +6,7 @@ import { compile } from "./compile.js";
 import { toast } from "./foyer/toast.js";
 import { newProject, newTrack, newClip, newObject, uid, index, end, maxDur, valuesAt, keyPropsFor, objStart, objDur, FADE_SHAPES, OBJECT_KEYS, CAMERA_KEYS } from "./project.js";
 import SPARK_JS from "./spark-runtime.gen.js";
-import { readZip, writeZip, isZip, inflateRawBrowser } from "./zip.js";
+import { readZip, writeZip, isZip, inflateRawBrowser } from "../../src/zip.js";
 
 const FRAME = 1 / 30;
 const p = () => store.project;

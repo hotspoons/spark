@@ -38,7 +38,7 @@
   <p>One small script turns plain images, GIFs, video, audio and 3-D models into a single timed show. Without the script, people just see the media.</p>
   <p>Build your own in the <a href="editor/" style="color:#ffb347">✦ Spark Editor</a>.</p>
 
-  <nav class="toc">Demos: <a href="#s-main">the tour</a> · <a href="#s-room">overlay vs world</a> · <a href="#s-beat">on the beat</a> · <a href="#s-gifs">GIF clock</a> · <a href="#s-easing">easing</a> · <a href="#s-fallback">no plugin</a> · <a href="#s-link">in a link</a></nav>
+  <nav class="toc">Demos: <a href="#s-main">the tour</a> · <a href="#s-room">overlay vs world</a> · <a href="#s-beat">on the beat</a> · <a href="#s-gifs">GIF clock</a> · <a href="#s-easing">easing</a> · <a href="#s-fallback">no plugin</a> · <a href="#s-link">in a link</a> · <a href="#s-inline">inline assets</a> · <a href="#s-attr">in an attribute</a> · <a href="#s-zip">zipped</a></nav>
 
   <h2 id="s-main">1 · The tour</h2>
   <p>Press play. The fractal video plays on a screen in a 3-D scene, the GIF wraps a spinning cube, a GLB crystal turns, and a jingle keeps time. Captions and tweens all run on one timeline. Hover and press <b>Explore</b> to step into the scene. The mouse looks around, WASD or the arrows move and strafe, Q E turn, R F fly, and Esc lets go. The title and captions are overlays and stay on screen. The GIF sticker is set to <code>"space": "world"</code>, so it stays where it was in the scene.</p>
@@ -99,6 +99,25 @@
   <p>The manifest can also travel base64url-encoded after <code>#spark=</code>. With the script it's a player. Anywhere else it's an ordinary link. This one carries its own little GLB model ({{link-length}} characters in total).</p>
   <div class="linkbox"><a href="https://spark.example/#spark={{link-hash}}">▶ spark.example: a spark that fits in a link</a></div>
 <!--SOURCE:link-->
+
+  <h2 id="s-inline">8 · Inline assets</h2>
+  <p>Media can live inside the manifest as <code>data:</code> URIs. This spark's background, GIF and stars are tiny base64 files (a 2 KB PNG, a 9 KB GIF and a 204-byte SVG), so it needs nothing else.</p>
+<!--SPARK:inline-->
+  <figure data-spark>
+    <script type="application/spark+json">{{manifest:inline}}</script>
+    <p>Needs spark.min.js: a spark whose assets are all inline.</p>
+  </figure>
+<!--/SPARK:inline-->
+
+  <h2 id="s-attr">9 · A whole spark in an attribute</h2>
+  <p><code>data-spark</code> also takes a <code>data:</code> URI of the manifest itself (<code>data:application/json;base64,…</code> or <code>data:text/plain;base64,…</code>). Manifest and media travel as one attribute, which is handy where a page lets you paste HTML but not scripts.</p>
+  <figure data-spark="{{spark-data:attribute}}"><p>Needs spark.min.js: a spark carried in its data-spark attribute.</p></figure>
+<!--SOURCE:attribute-->
+
+  <h2 id="s-zip">10 · A zipped spark</h2>
+  <p>Or a zip: <code>data-spark="data:application/zip;base64,…"</code> (or a URL to a <code>.zip</code>) holding <code>spark.json</code> and the media it names by relative path. Here the zip holds the manifest, a PNG, a GIF and a GLB model ({{zip-size}}). The player unpacks it in the browser.</p>
+  <figure data-spark="{{spark-zip:zipped}}"><p>Needs spark.min.js: a spark unpacked from a zip.</p></figure>
+<!--SOURCE:zipped-->
 </main>
 <!--SPARK-JS-->
 <script>

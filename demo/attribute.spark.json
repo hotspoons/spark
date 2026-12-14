@@ -1,0 +1,20 @@
+{
+  "spark": 1,
+  "title": "A whole spark in data-spark",
+  "size": [960, 240],
+  "duration": 5,
+  "loop": true,
+  "background": "#0f1a24",
+  "assets": { "star": "{{asset:star.svg}}" },
+  "layers": [
+    { "id": "star", "asset": "star", "x": 60, "y": 60, "w": 120, "h": 120, "fit": "contain" },
+    { "id": "line", "text": "This spark is one base64 attribute:\nmanifest and image together.", "x": 220, "y": 40, "w": 700, "h": 160, "opacity": 0,
+      "style": { "fontSize": "32px", "justifyContent": "flex-start", "textAlign": "left" } }
+  ],
+  "timeline": [
+    { "at": 0, "do": "tween", "target": "star", "dur": 5, "ease": "linear", "to": { "rotate": 360 } },
+    { "at": 0, "do": "tween", "target": "star", "dur": 1, "ease": "outElastic", "to": { "scale": 1.25 } },
+    { "at": 0.4, "do": "tween", "target": "line", "dur": 0.8, "ease": "out", "to": { "opacity": 1, "x": 200 } },
+    { "at": 4.4, "do": "tween", "target": "line", "dur": 0.5, "to": { "opacity": 0 } }
+  ]
+}

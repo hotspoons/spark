@@ -1,2 +1,5 @@
 node_modules/
 editor/src/*.gen.js
+tests/fixtures/generated/
+test-results/
+playwright-report/

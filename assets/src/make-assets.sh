@@ -22,6 +22,10 @@ $FF $Q -ss 2 -t 2 -i clip.mp4 -vf "fps=10,scale=200:-1:flags=lanczos,split[a][b]
 $FF $Q -f lavfi -i "aevalsrc='0.35*sin(2*PI*t*220*pow(2,mod(floor(t*4)*7,24)/12))*exp(-mod(t,0.25)*10)+0.15*sin(2*PI*t*110)*(1-exp(-t*3))*exp(-max(t-5,0)*4)':s=44100:d=6" \
   -c:a libmp3lame -b:a 96k jingle.mp3
 
+# Tiny versions for the inline (base64) demos: a 96×54 PNG and a 64×36, 1 second, 16-colour GIF.
+$FF $Q -i poster.png -vf "scale=96:54:flags=lanczos" tiny.png
+$FF $Q -ss 1 -t 1 -i clip.mp4 -vf "fps=8,scale=64:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=16[p];[b][p]paletteuse" -loop 0 tiny.gif
+
 # 3-D model: a faceted crystal (GLB).
 node src/make-glb.mjs crystal.glb
-ls -la poster.png clip.mp4 loop.gif jingle.mp3 crystal.glb
+ls -la poster.png clip.mp4 loop.gif jingle.mp3 crystal.glb tiny.png tiny.gif

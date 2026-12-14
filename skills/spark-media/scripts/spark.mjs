@@ -5,6 +5,9 @@
 //   node spark.mjs pack <manifest.json> [-o page.html] [--title T] [--no-fallback]
 //        inline every local asset as a data: URI (as fallback <img>/<video>/<audio> elements the
 //        manifest points at with "#id") plus the runtime, giving one self-contained HTML page
+//   node spark.mjs inline <manifest.json> [--zip] [-o snippet.html]
+//        the whole spark as one attribute: <figure data-spark="data:application/json;base64,…"> (local media
+//        inlined as data: URIs), or with --zip, data:application/zip;base64,… of spark.json + the media files
 //   node spark.mjs link <manifest.json> [--base https://example.com/page]
 //        print a shareable "#spark=" link (assets must be absolute URLs or small data: URIs)
 //   node spark.mjs compile <project.json | name.spark> [-o manifest.json] [--inline]   editor project -> manifest
@@ -93,6 +96,31 @@ ${fallback.join("\n")}
   const out = opt("-o", file.replace(/(\.spark)?\.json$/, "") + ".html");
   writeFileSync(out, html);
   console.error(`wrote ${out} (${(html.length / 1024).toFixed(0)} KB)`);
+} else if (cmd === "inline") {
+  const m = readJson(file);
+  if (!report(m, basename(file))) die("fix the errors first");
+  let uri;
+  if (flag("--zip")) {
+    // spark.json + every local media file, by its path relative to the manifest
+    const files = [];
+    for (const spec of Object.values(m.assets || {})) {
+      const src = typeof spec === "string" ? spec : spec.src;
+      if (!isLocal(src)) continue;
+      if (!existsSync(resolve(dir, src))) die(`missing media file: ${resolve(dir, src)}`);
+      files.push({ name: src.replace(/^\.\//, ""), data: new Uint8Array(readFileSync(resolve(dir, src))) });
+    }
+    uri = "data:application/zip;base64," + Buffer.from(writeZip([{ name: "spark.json", data: new TextEncoder().encode(JSON.stringify(m)) }, ...files])).toString("base64");
+  } else {
+    for (const [id, spec] of Object.entries(m.assets || {})) {
+      const s = typeof spec === "string" ? { src: spec } : { ...spec };
+      if (isLocal(s.src)) (s.src = dataUri(resolve(dir, s.src))), (m.assets[id] = s);
+    }
+    uri = "data:application/json;base64," + Buffer.from(JSON.stringify(m)).toString("base64");
+  }
+  const html = `<figure data-spark="${uri}"><p>${esc(m.title || "A spark")}: this needs spark.min.js to play.</p></figure>\n<script src="https://hotspoons.github.io/spark/spark.min.js"></script>\n`;
+  const out = opt("-o");
+  if (out) writeFileSync(out, html), console.error(`wrote ${out} (${(html.length / 1024).toFixed(0)} KB)`);
+  else process.stdout.write(html);
 } else if (cmd === "link") {
   const m = readJson(file);
   if (!report(m, basename(file))) die("fix the errors first");

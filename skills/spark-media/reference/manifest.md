@@ -198,8 +198,14 @@ Every player has play/pause (Space, a click on the stage, a big centre button) a
   <figcaption>Shown with or without the player.</figcaption>
 </figure>
 
-<!-- 2. External manifest (fetched; relative asset URLs resolve against it) -->
+<!-- 2. External manifest (fetched; relative asset URLs resolve against it), or a zip of manifest + media -->
 <figure data-spark="show.spark.json"> …fallback media… </figure>
+<figure data-spark="show.zip"> …fallback media… </figure>
+
+<!-- 2b. The whole spark in the attribute: base64 JSON (data:application/json or data:text/plain,
+     base64 or percent-encoded), or a base64 zip holding spark.json and the media it names by relative path -->
+<figure data-spark="data:application/json;base64,eyJzcGFyayI6MSwi…"></figure>
+<figure data-spark="data:application/zip;base64,UEsDBBQAAAAAA…"></figure>
 
 <!-- 3. A link that's a player where the script runs, and a plain link anywhere else -->
 <a href="https://example.com/#spark=BASE64URL_OF_THE_MANIFEST_JSON">Watch</a>
@@ -207,6 +213,8 @@ Every player has play/pause (Space, a click on the stage, a big centre button) a
 <script src="https://hotspoons.github.io/spark/spark.min.js"></script>
 ```
 
+- In a zip, the manifest is `spark.json`, `manifest.json`, a `*.spark.json`, or the only `.json` file. Asset paths
+  are relative to it inside the zip, and the player unpacks them in the browser.
 - Elements with `data-spark-id` become assets even when the manifest doesn't list them.
 - `data-spark-off` keeps an embed as plain media.
 - Sparks added later (comments, chat messages) are picked up automatically by a MutationObserver.
@@ -216,7 +224,8 @@ Every player has play/pause (Space, a click on the stage, a big centre button) a
 ## Runtime API
 
 ```js
-window.Spark = { mount(el), scan(root?), encode(manifest), decode(str), Player, VERSION }
+window.Spark = { mount(el), scan(root?), encode(manifest), decode(str), toDataUri(manifest), Player, VERSION }
+// encode/decode: base64url for #spark= links; toDataUri: "data:application/json;base64,…" for data-spark
 // window.SPARK_MANUAL = true before the script loads: no automatic scanning.
 const player = await Spark.mount(figureEl);        // or new Spark.Player(manifest, hostEl, { base, ui: false })
 player.play(); player.pause(); player.seek(3.2);   // player.T = current time, player.duration

@@ -19,7 +19,7 @@ await build({
 });
 const js = read("dist/spark.min.js");
 
-const MIME = { png: "image/png", gif: "image/gif", mp4: "video/mp4", mp3: "audio/mpeg", glb: "model/gltf-binary" };
+const MIME = { png: "image/png", gif: "image/gif", svg: "image/svg+xml", mp4: "video/mp4", mp3: "audio/mpeg", glb: "model/gltf-binary" };
 const inlineAssets = (s) =>
   s.replace(/\{\{asset:([\w.-]+)\}\}/g, (_, f) => `data:${MIME[f.split(".").pop()]};base64,${readFileSync(here("assets/" + f)).toString("base64")}`);
 
@@ -37,7 +37,8 @@ const details = (title, code) => `<details class="src"><summary>${title}</summar
 
 const link = JSON.stringify(JSON.parse(inlineAssets(read("demo/link.spark.json"))));
 const hash = Buffer.from(link).toString("base64url");
-const manifest = (name) => JSON.parse(read(`demo/${name}.spark.json`));
+const manifest = (name) => JSON.parse(inlineAssets(read(`demo/${name}.spark.json`)));
+const manifestSource = (name) => JSON.parse(read(`demo/${name}.spark.json`).replace(/\{\{asset:([\w.-]+)\}\}/g, (_, f) => `data:${MIME[f.split(".").pop()]};base64,… (${f})`));
 const src = read("demo/index.src.html");
 
 // Each <!--SPARK:name--> … <!--/SPARK:name--> block gets its manifest inlined and a "View source" panel.
@@ -47,7 +48,7 @@ const sourceOf = (name, block) =>
   block
     .replace(/\{\{asset:([\w.-]+)\}\}/g, "$1")
     .replace(/ class="plain"| id="demo"/g, "")
-    .replace(`{{manifest:${name}}}`, () => "\n    " + pretty(manifest(name), "    ") + "\n    ")
+    .replace(`{{manifest:${name}}}`, () => "\n    " + pretty(manifestSource(name), "    ") + "\n    ")
     .replace(/^  /gm, "");
 let html = src.replace(BLOCK, (_, name, block) =>
   block.replace(`{{manifest:${name}}}`, () => JSON.stringify(manifest(name)).replace(/</g, "\\u003c")) +
@@ -57,6 +58,24 @@ const linkSource = details("View source: spark link",
   shorten(pretty(JSON.parse(link))));
 const mainBlock = src.match(/<!--SPARK:main-->\n([\s\S]*?)<!--\/SPARK:main-->/)[1]
   .replace("{{manifest:main}}", () => JSON.stringify(manifest("main")).replace(/</g, "\\u003c"));
+// A whole spark as a data: URI in data-spark: base64 JSON, and a zip of manifest + media.
+const { writeZip } = await import(here("src/zip.js").href);
+const attrUri = "data:application/json;base64," + Buffer.from(JSON.stringify(manifest("attribute"))).toString("base64");
+const zipBytes = writeZip([
+  { name: "spark.json", data: readFileSync(here("demo/zipped/spark.json")) },
+  ...["tiny.png", "tiny.gif", "crystal.glb"].map((f) => ({ name: "media/" + f, data: readFileSync(here("assets/" + f)) })),
+]);
+const zipUri = "data:application/zip;base64," + Buffer.from(zipBytes).toString("base64");
+const attrSource = details("View source: spark in an attribute",
+  `<figure data-spark="${attrUri.slice(0, 60)}… (${(attrUri.length / 1024).toFixed(1)} KB)"></figure>\n\n<!-- the base64 decodes to this manifest: -->\n` + pretty(manifestSource("attribute")));
+const zipSource = details("View source: zipped spark",
+  `<figure data-spark="${zipUri.slice(0, 60)}… (${(zipUri.length / 1024).toFixed(1)} KB)"></figure>\n\n<!-- the zip holds:\n     spark.json\n     media/tiny.png\n     media/tiny.gif\n     media/crystal.glb\n     spark.json is: -->\n` + read("demo/zipped/spark.json"));
+html = html
+  .replace("{{spark-data:attribute}}", () => attrUri)
+  .replace("{{spark-zip:zipped}}", () => zipUri)
+  .replace("{{zip-size}}", () => `${(zipBytes.length / 1024).toFixed(1)} KB`)
+  .replace("<!--SOURCE:attribute-->", () => attrSource)
+  .replace("<!--SOURCE:zipped-->", () => zipSource);
 html = inlineAssets(html)
   .replace("<!--SOURCE:link-->", () => linkSource)
   .replace("{{link-hash}}", () => hash)
@@ -104,11 +123,11 @@ await build({
   banner: { js: "// Generated from editor/src/compile.js by build.mjs: the Spark Editor's project -> manifest compiler." },
 });
 await build({
-  entryPoints: [here("editor/src/zip.js").pathname],
+  entryPoints: [here("src/zip.js").pathname],
   bundle: true,
   format: "esm",
   platform: "neutral",
   outfile: here("skills/spark-media/scripts/lib/zip.mjs").pathname,
-  banner: { js: "// Generated from editor/src/zip.js by build.mjs: the zip reader/writer behind .spark project bundles." },
+  banner: { js: "// Generated from src/zip.js by build.mjs: the zip reader/writer behind .spark project bundles." },
 });
 console.log("skills/spark-media: runtime, compiler and zip module updated");
